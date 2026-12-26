@@ -1,7 +1,5 @@
 /* ==========================================================================
-   FileCraft Pro — Design Tokens
-   Layout: Sticky top bar, vibrant tool directory home, focused 2-column
-           workspace (preview/canvas + controls) with unified Download Center
+   FileCraft Pro — Premium Minimalist Colorful Design Tokens
    ========================================================================== */
 
 :root {
@@ -12,35 +10,33 @@
   --font-sig-script: 'Dancing Script', cursive;
   --font-sig-casual: 'Caveat', cursive;
 
-  /* Neutrals — Light Theme */
-  --bg-page: #f6f8fc;
+  /* Surfaces — Crisp Minimalist Canvas */
+  --bg-page: #f8fafd;
   --bg-surface: #ffffff;
   --bg-subtle: #f1f5f9;
   --bg-muted: #e2e8f0;
-  --bg-glass: rgba(255, 255, 255, 0.86);
+  --bg-glass: rgba(255, 255, 255, 0.80);
 
-  --text-primary: #0f172a;
+  --text-primary: #0b1220;
   --text-secondary: #475569;
   --text-tertiary: #64748b;
   --text-inverse: #ffffff;
 
-  --border-light: #e2e8f0;
-  --border-strong: #cbd5e1;
+  --border-light: rgba(15, 23, 42, 0.075);
+  --border-strong: rgba(15, 23, 42, 0.16);
 
   /* Brand & Primary */
-  --brand-primary: #ef4444;
-  --brand-primary-hover: #dc2626;
-  --brand-soft: #fef2f2;
+  --brand-primary: #ff4757;
   --brand-secondary: #2563eb;
 
-  /* Category Color Accents (HSL-tuned for vibrancy + harmony) */
-  --cat-organize: #ef4444;
-  --cat-organize-2: #f97316;
-  --cat-organize-bg: #fff1f0;
-  --cat-organize-text: #c81e1e;
+  /* Curated Vibrant Category Palette */
+  --cat-organize: #ff4757;
+  --cat-organize-2: #ff7f50;
+  --cat-organize-bg: #fff1f2;
+  --cat-organize-text: #d61f33;
 
   --cat-optimize: #059669;
-  --cat-optimize-2: #0d9488;
+  --cat-optimize-2: #14b8a6;
   --cat-optimize-bg: #ecfdf5;
   --cat-optimize-text: #047857;
 
@@ -49,22 +45,22 @@
   --cat-edit-bg: #eff6ff;
   --cat-edit-text: #1d4ed8;
 
-  --cat-to-pdf: #d97706;
-  --cat-to-pdf-2: #ea580c;
+  --cat-to-pdf: #f59e0b;
+  --cat-to-pdf-2: #f97316;
   --cat-to-pdf-bg: #fffbeb;
   --cat-to-pdf-text: #b45309;
 
   --cat-from-pdf: #4f46e5;
-  --cat-from-pdf-2: #0891b2;
+  --cat-from-pdf-2: #06b6d4;
   --cat-from-pdf-bg: #eef2ff;
   --cat-from-pdf-text: #4338ca;
 
   --cat-media: #e11d48;
-  --cat-media-2: #db2777;
-  --cat-media-bg: #fff1f2;
+  --cat-media-2: #ec4899;
+  --cat-media-bg: #fff1f5;
   --cat-media-text: #be123c;
 
-  /* Semantic Status */
+  /* Status */
   --success: #059669;
   --success-bg: #ecfdf5;
   --warning: #d97706;
@@ -74,50 +70,49 @@
   --info: #2563eb;
   --info-bg: #eff6ff;
 
-  /* Elevation & Depth */
-  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.05);
-  --shadow-sm: 0 2px 6px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
-  --shadow-md: 0 10px 24px -6px rgba(15, 23, 42, 0.10), 0 2px 6px rgba(15, 23, 42, 0.05);
-  --shadow-lg: 0 20px 44px -10px rgba(15, 23, 42, 0.16), 0 6px 14px rgba(15, 23, 42, 0.06);
+  /* Depth */
+  --shadow-xs: 0 1px 2px rgba(11, 18, 32, 0.04);
+  --shadow-sm: 0 4px 12px -2px rgba(11, 18, 32, 0.06), 0 1px 3px rgba(11, 18, 32, 0.04);
+  --shadow-md: 0 14px 32px -8px rgba(11, 18, 32, 0.11), 0 4px 10px -2px rgba(11, 18, 32, 0.04);
+  --shadow-lg: 0 26px 54px -12px rgba(11, 18, 32, 0.18), 0 8px 18px -4px rgba(11, 18, 32, 0.06);
 
   /* Radii */
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
-  --radius-xl: 22px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 18px;
+  --radius-xl: 24px;
   --radius-full: 9999px;
 
-  /* Transitions */
-  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --transition-fast: 150ms var(--ease-out);
-  --transition-base: 240ms var(--ease-out);
+  /* Motion */
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --transition-fast: 160ms var(--ease-spring);
+  --transition-base: 280ms var(--ease-spring);
+  --transition-slow: 480ms var(--ease-spring);
 
-  /* Sizing */
-  --header-height: 68px;
-  --container-max: 1360px;
+  --header-height: 66px;
+  --container-max: 1320px;
 
   color-scheme: light;
 }
 
 :root[data-theme="dark"] {
-  --bg-page: #0b1120;
-  --bg-surface: #131c31;
-  --bg-subtle: #1a2640;
-  --bg-muted: #24324f;
-  --bg-glass: rgba(19, 28, 49, 0.88);
+  --bg-page: #080d1a;
+  --bg-surface: #11192e;
+  --bg-subtle: #18233c;
+  --bg-muted: #223050;
+  --bg-glass: rgba(17, 25, 46, 0.82);
 
-  --text-primary: #f1f5f9;
+  --text-primary: #f8fafc;
   --text-secondary: #cbd5e1;
   --text-tertiary: #94a3b8;
-  --text-inverse: #0f172a;
+  --text-inverse: #080d1a;
 
-  --border-light: #24324f;
-  --border-strong: #33466b;
+  --border-light: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.17);
 
-  --brand-soft: rgba(239, 68, 68, 0.16);
-
-  --cat-organize-bg: rgba(239, 68, 68, 0.16);
-  --cat-organize-text: #fca5a5;
+  --cat-organize-bg: rgba(255, 71, 87, 0.16);
+  --cat-organize-text: #fda4af;
 
   --cat-optimize-bg: rgba(16, 185, 129, 0.16);
   --cat-optimize-text: #6ee7b7;
@@ -139,10 +134,10 @@
   --danger-bg: rgba(239, 68, 68, 0.16);
   --info-bg: rgba(59, 130, 246, 0.16);
 
-  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.3);
-  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.35);
-  --shadow-md: 0 12px 28px -6px rgba(0, 0, 0, 0.48);
-  --shadow-lg: 0 24px 50px -10px rgba(0, 0, 0, 0.62);
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-sm: 0 4px 12px rgba(0, 0, 0, 0.42);
+  --shadow-md: 0 16px 34px -8px rgba(0, 0, 0, 0.56);
+  --shadow-lg: 0 28px 56px -12px rgba(0, 0, 0, 0.68);
 
   color-scheme: dark;
 }

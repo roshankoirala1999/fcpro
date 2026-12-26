@@ -1,8 +1,10 @@
 /* ==========================================================================
    FileCraft Pro — Interactive Visual PDF Editor & Signer
-   Smooth normalized-coordinate canvas editor supporting:
-   Select/Move, Text, Freehand Draw, Highlighter, Shapes, Arrow, Line,
-   Whiteout/Redact, Stamps, Images, Signatures, Zoom, Multi-page, Undo/Redo.
+   Smooth normalized-coordinate studio with:
+   - Directional page-turn animations
+   - Tactile placement ripple feedback
+   - Click-drag Move AND corner Resize handles for images, signatures & shapes
+   - Select, Text, Draw, Highlight, Rect, Circle, Arrow, Redact, Stamps, Zoom
    ========================================================================== */
 
 (function (global) {
@@ -23,95 +25,8 @@
     });
   }
 
-  function renderAnnotationsToCtx(ctx, list, w, h, selectedId = null) {
-    if (!list || !list.length) return;
-    for (const a of list) {
-      ctx.save();
-      ctx.globalAlpha = a.opacity ?? 1;
-      const color = a.color || '#0f172a';
-      ctx.strokeStyle = color;
-      ctx.fillStyle = color;
-      ctx.lineWidth = a.lineWidth || 2.5;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-
-      if (a.type === 'whiteout') {
-        ctx.globalAlpha = 1;
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(a.x * w, a.y * h, a.w * w, a.h * h);
-      } else if (a.type === 'highlight') {
-        ctx.globalAlpha = a.opacity ?? 0.35;
-        ctx.fillRect(a.x * w, a.y * h, a.w * w, a.h * h);
-      } else if (a.type === 'rect') {
-        if (a.fill) {
-          ctx.save();
-          ctx.globalAlpha = (a.opacity ?? 1) * 0.22;
-          ctx.fillRect(a.x * w, a.y * h, a.w * w, a.h * h);
-          ctx.restore();
-        }
-        ctx.strokeRect(a.x * w, a.y * h, a.w * w, a.h * h);
-      } else if (a.type === 'circle') {
-        ctx.beginPath();
-        ctx.ellipse((a.x + a.w / 2) * w, (a.y + a.h / 2) * h, Math.abs(a.w * w) / 2, Math.abs(a.h * h) / 2, 0, 0, Math.PI * 2);
-        ctx.stroke();
-      } else if (a.type === 'line' || a.type === 'arrow') {
-        const x1 = a.x1 * w, y1 = a.y1 * h, x2 = a.x2 * w, y2 = a.y2 * h;
-        ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.lineTo(x2, y2);
-        ctx.stroke();
-        if (a.type === 'arrow') {
-          const ang = Math.atan2(y2 - y1, x2 - x1);
-          const len = 10 + (a.lineWidth || 2.5) * 1.4;
-          ctx.beginPath();
-          ctx.moveTo(x2, y2);
-          ctx.lineTo(x2 - len * Math.cos(ang - 0.45), y2 - len * Math.sin(ang - 0.45));
-          ctx.moveTo(x2, y2);
-          ctx.lineTo(x2 - len * Math.cos(ang + 0.45), y2 - len * Math.sin(ang + 0.45));
-          ctx.stroke();
-        }
-      } else if (a.type === 'draw' && a.points && a.points.length > 1) {
-        ctx.beginPath();
-        ctx.moveTo(a.points[0].x * w, a.points[0].y * h);
-        for (let i = 1; i < a.points.length; i++) {
-          ctx.lineTo(a.points[i].x * w, a.points[i].y * h);
-        }
-        ctx.stroke();
-      } else if (a.type === 'text') {
-        const size = (a.fontSize || 18) * (w / (a.refWidth || 600));
-        ctx.font = `${a.bold ? '700' : '400'} ${size}px Inter, Helvetica, sans-serif`;
-        ctx.textBaseline = 'top';
-        String(a.text || '').split('\n').forEach((line, idx) => {
-          ctx.fillText(line, a.x * w, a.y * h + idx * size * 1.25);
-        });
-      } else if (a.type === 'stamp') {
-        const size = (a.fontSize || 18) * (w / (a.refWidth || 600));
-        const txt = String(a.text || 'APPROVED').toUpperCase();
-        ctx.font = `800 ${size}px "Plus Jakarta Sans", Helvetica, sans-serif`;
-        ctx.textBaseline = 'top';
-        const tw = ctx.measureText(txt).width;
-        const padX = 10, padY = 6;
-        ctx.lineWidth = 2.4;
-        ctx.strokeRect(a.x * w, a.y * h, tw + padX * 2, size + padY * 2);
-        ctx.fillText(txt, a.x * w + padX, a.y * h + padY);
-      } else if (a.type === 'image' && a.dataUrl) {
-        const img = imgCache.get(a.dataUrl);
-        if (img) ctx.drawImage(img, a.x * w, a.y * h, a.w * w, a.h * h);
-      }
-
-      if (selectedId && a.id === selectedId) {
-        const b = getAnnotBounds(a, w, h);
-        if (b) {
-          ctx.globalAlpha = 1;
-          ctx.strokeStyle = '#2563eb';
-          ctx.lineWidth = 1.6;
-          ctx.setLineDash([5, 4]);
-          ctx.strokeRect(b.x - 4, b.y - 4, b.w + 8, b.h + 8);
-          ctx.setLineDash([]);
-        }
-      }
-      ctx.restore();
-    }
+  function isResizable(a) {
+    return a && ['rect', 'whiteout', 'highlight', 'circle', 'image'].includes(a.type);
   }
 
   function getAnnotBounds(a, w, h) {
@@ -143,10 +58,121 @@
     return null;
   }
 
+  function renderAnnotationsToCtx(ctx, list, w, h, selectedId = null, ripple = null) {
+    if (list && list.length) {
+      for (const a of list) {
+        ctx.save();
+        ctx.globalAlpha = a.opacity ?? 1;
+        const color = a.color || '#0f172a';
+        ctx.strokeStyle = color;
+        ctx.fillStyle = color;
+        ctx.lineWidth = a.lineWidth || 2.5;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        if (a.type === 'whiteout') {
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(a.x * w, a.y * h, a.w * w, a.h * h);
+        } else if (a.type === 'highlight') {
+          ctx.globalAlpha = a.opacity ?? 0.35;
+          ctx.fillRect(a.x * w, a.y * h, a.w * w, a.h * h);
+        } else if (a.type === 'rect') {
+          if (a.fill) {
+            ctx.save();
+            ctx.globalAlpha = (a.opacity ?? 1) * 0.22;
+            ctx.fillRect(a.x * w, a.y * h, a.w * w, a.h * h);
+            ctx.restore();
+          }
+          ctx.strokeRect(a.x * w, a.y * h, a.w * w, a.h * h);
+        } else if (a.type === 'circle') {
+          ctx.beginPath();
+          ctx.ellipse((a.x + a.w / 2) * w, (a.y + a.h / 2) * h, Math.abs(a.w * w) / 2, Math.abs(a.h * h) / 2, 0, 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (a.type === 'line' || a.type === 'arrow') {
+          const x1 = a.x1 * w, y1 = a.y1 * h, x2 = a.x2 * w, y2 = a.y2 * h;
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.stroke();
+          if (a.type === 'arrow') {
+            const ang = Math.atan2(y2 - y1, x2 - x1);
+            const len = 10 + (a.lineWidth || 2.5) * 1.4;
+            ctx.beginPath();
+            ctx.moveTo(x2, y2);
+            ctx.lineTo(x2 - len * Math.cos(ang - 0.45), y2 - len * Math.sin(ang - 0.45));
+            ctx.moveTo(x2, y2);
+            ctx.lineTo(x2 - len * Math.cos(ang + 0.45), y2 - len * Math.sin(ang + 0.45));
+            ctx.stroke();
+          }
+        } else if (a.type === 'draw' && a.points?.length > 1) {
+          ctx.beginPath();
+          ctx.moveTo(a.points[0].x * w, a.points[0].y * h);
+          for (let i = 1; i < a.points.length; i++) ctx.lineTo(a.points[i].x * w, a.points[i].y * h);
+          ctx.stroke();
+        } else if (a.type === 'text') {
+          const size = (a.fontSize || 18) * (w / (a.refWidth || 600));
+          ctx.font = `${a.bold ? '700' : '400'} ${size}px Inter, Helvetica, sans-serif`;
+          ctx.textBaseline = 'top';
+          String(a.text || '').split('\n').forEach((line, idx) => ctx.fillText(line, a.x * w, a.y * h + idx * size * 1.25));
+        } else if (a.type === 'stamp') {
+          const size = (a.fontSize || 18) * (w / (a.refWidth || 600));
+          const txt = String(a.text || 'APPROVED').toUpperCase();
+          ctx.font = `800 ${size}px "Plus Jakarta Sans", Helvetica, sans-serif`;
+          ctx.textBaseline = 'top';
+          const tw = ctx.measureText(txt).width;
+          ctx.lineWidth = 2.4;
+          ctx.strokeRect(a.x * w, a.y * h, tw + 20, size + 12);
+          ctx.fillText(txt, a.x * w + 10, a.y * h + 6);
+        } else if (a.type === 'image' && a.dataUrl) {
+          const img = imgCache.get(a.dataUrl);
+          if (img) ctx.drawImage(img, a.x * w, a.y * h, a.w * w, a.h * h);
+        }
+
+        if (selectedId && a.id === selectedId) {
+          const b = getAnnotBounds(a, w, h);
+          if (b) {
+            ctx.globalAlpha = 1;
+            ctx.strokeStyle = '#2563eb';
+            ctx.lineWidth = 1.6;
+            ctx.setLineDash([5, 4]);
+            ctx.strokeRect(b.x - 4, b.y - 4, b.w + 8, b.h + 8);
+            ctx.setLineDash([]);
+            if (isResizable(a)) {
+              const hx = b.x + b.w + 4;
+              const hy = b.y + b.h + 4;
+              ctx.fillStyle = '#2563eb';
+              ctx.beginPath();
+              ctx.arc(hx, hy, 6.5, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.strokeStyle = '#ffffff';
+              ctx.lineWidth = 2;
+              ctx.stroke();
+            }
+          }
+        }
+        ctx.restore();
+      }
+    }
+
+    if (ripple && ripple.progress < 1) {
+      ctx.save();
+      const radius = 8 + ripple.progress * 34;
+      ctx.globalAlpha = (1 - ripple.progress) * 0.55;
+      ctx.strokeStyle = ripple.color || '#2563eb';
+      ctx.lineWidth = 2.5 * (1 - ripple.progress * 0.6);
+      ctx.beginPath();
+      ctx.arc(ripple.x * w, ripple.y * h, radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   function createEditorController(options = {}) {
     const {
       baseCanvas,
       overlayCanvas,
+      stackEl,
       file,
       initialTool = 'select',
       onPageChange,
@@ -165,17 +191,18 @@
       opacity: 1,
       bold: false,
       fillShape: false,
-      textDraft: 'Sample Text',
+      textDraft: 'Approved',
       stampText: 'APPROVED',
       stampColor: '#059669',
       pendingImageDataUrl: null,
       pendingImageAspect: 0.35,
-      annotations: {}, // pageNum -> array
+      annotations: {},
       selectedId: null,
-      dragMode: null,
+      dragMode: null, // 'move' | 'resize' | 'draw'
       dragStart: null,
       draftAnnot: null,
       dragMoveOffset: null,
+      ripple: null,
       history: createHistoryStack(50)
     };
 
@@ -187,13 +214,25 @@
       return state.annotations[state.currentPage];
     }
 
-    function commitHistory() {
-      state.history.push(state.annotations);
-      if (onAnnotationsChange) onAnnotationsChange(getTotalAnnotationCount());
-    }
-
     function getTotalAnnotationCount() {
       return Object.values(state.annotations).reduce((sum, arr) => sum + (arr?.length || 0), 0);
+    }
+
+    function commitHistory() {
+      state.history.push(state.annotations);
+      onAnnotationsChange?.(getTotalAnnotationCount());
+    }
+
+    function triggerRipple(x, y, color) {
+      const start = performance.now();
+      const duration = 360;
+      const tick = (now) => {
+        const p = Math.min(1, (now - start) / duration);
+        state.ripple = p < 1 ? { x, y, color, progress: p } : null;
+        redrawOverlay();
+        if (p < 1) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
     }
 
     function redrawOverlay() {
@@ -202,10 +241,10 @@
       ovCtx.clearRect(0, 0, w, h);
       const list = [...getPageAnnots()];
       if (state.draftAnnot) list.push(state.draftAnnot);
-      renderAnnotationsToCtx(ovCtx, list, w, h, state.selectedId);
+      renderAnnotationsToCtx(ovCtx, list, w, h, state.selectedId, state.ripple);
     }
 
-    async function renderCurrentPage() {
+    async function renderCurrentPage(direction = 0) {
       if (!state.pdfDoc) return;
       const page = await state.pdfDoc.getPage(state.currentPage);
       const viewport = page.getViewport({ scale: state.zoom });
@@ -218,14 +257,20 @@
       baseCtx.fillStyle = '#FFFFFF';
       baseCtx.fillRect(0, 0, w, h);
       await page.render({ canvasContext: baseCtx, viewport }).promise;
-      // Preload cached images for this page
+
       for (const a of getPageAnnots()) {
         if (a.type === 'image' && a.dataUrl) {
           try { await loadCachedImage(a.dataUrl); } catch (_) {}
         }
       }
       redrawOverlay();
-      if (onPageChange) onPageChange(state.currentPage, state.totalPages, state.zoom);
+
+      if (stackEl && direction !== 0) {
+        stackEl.classList.remove('page-anim-next', 'page-anim-prev');
+        void stackEl.offsetWidth;
+        stackEl.classList.add(direction > 0 ? 'page-anim-next' : 'page-anim-prev');
+      }
+      onPageChange?.(state.currentPage, state.totalPages, state.zoom);
     }
 
     function getNormPos(e) {
@@ -238,17 +283,26 @@
       };
     }
 
+    function hitResizeHandle(pos) {
+      if (!state.selectedId) return null;
+      const sel = getPageAnnots().find(a => a.id === state.selectedId);
+      if (!isResizable(sel)) return null;
+      const w = overlayCanvas.width, h = overlayCanvas.height;
+      const b = getAnnotBounds(sel, w, h);
+      if (!b) return null;
+      const dx = pos.x * w - (b.x + b.w + 4);
+      const dy = pos.y * h - (b.y + b.h + 4);
+      return Math.hypot(dx, dy) <= 13 ? sel : null;
+    }
+
     function hitTest(pos) {
-      const w = overlayCanvas.width;
-      const h = overlayCanvas.height;
+      const w = overlayCanvas.width, h = overlayCanvas.height;
       const list = getPageAnnots();
       for (let i = list.length - 1; i >= 0; i--) {
         const b = getAnnotBounds(list[i], w, h);
         if (!b) continue;
         const px = pos.x * w, py = pos.y * h;
-        if (px >= b.x - 6 && px <= b.x + b.w + 6 && py >= b.y - 6 && py <= b.y + b.h + 6) {
-          return list[i];
-        }
+        if (px >= b.x - 6 && px <= b.x + b.w + 6 && py >= b.y - 6 && py <= b.y + b.h + 6) return list[i];
       }
       return null;
     }
@@ -259,6 +313,13 @@
       const pos = getNormPos(e);
 
       if (state.tool === 'select') {
+        const handleHit = hitResizeHandle(pos);
+        if (handleHit) {
+          state.dragMode = 'resize';
+          state.dragStart = pos;
+          state.dragMoveOffset = { orig: JSON.parse(JSON.stringify(handleHit)) };
+          return;
+        }
         const hit = hitTest(pos);
         state.selectedId = hit ? hit.id : null;
         if (hit) {
@@ -271,13 +332,11 @@
       }
 
       if (state.tool === 'text') {
-        const txt = state.textDraft?.trim() || 'Text';
         const annot = {
           id: crypto.randomUUID(),
           type: 'text',
-          x: pos.x,
-          y: pos.y,
-          text: txt,
+          x: pos.x, y: pos.y,
+          text: state.textDraft?.trim() || 'Text',
           fontSize: state.fontSize,
           bold: state.bold,
           color: state.color,
@@ -287,7 +346,7 @@
         getPageAnnots().push(annot);
         state.selectedId = annot.id;
         commitHistory();
-        redrawOverlay();
+        triggerRipple(pos.x, pos.y, state.color);
         return;
       }
 
@@ -295,8 +354,7 @@
         const annot = {
           id: crypto.randomUUID(),
           type: 'stamp',
-          x: pos.x,
-          y: pos.y,
+          x: pos.x, y: pos.y,
           text: state.stampText,
           fontSize: Math.max(16, state.fontSize),
           color: state.stampColor,
@@ -306,15 +364,12 @@
         getPageAnnots().push(annot);
         state.selectedId = annot.id;
         commitHistory();
-        redrawOverlay();
+        triggerRipple(pos.x, pos.y, state.stampColor);
         return;
       }
 
       if (state.tool === 'image') {
-        if (!state.pendingImageDataUrl) {
-          showToast('Create a signature or choose an image first.', 'warning');
-          return;
-        }
+        if (!state.pendingImageDataUrl) { showToast('Add a signature or image first.', 'warning'); return; }
         const imgW = state.pendingImageWidthNorm || 0.28;
         const imgH = imgW * state.pendingImageAspect * (overlayCanvas.width / overlayCanvas.height);
         const annot = {
@@ -322,8 +377,7 @@
           type: 'image',
           x: Math.max(0, Math.min(1 - imgW, pos.x - imgW / 2)),
           y: Math.max(0, Math.min(1 - imgH, pos.y - imgH / 2)),
-          w: imgW,
-          h: imgH,
+          w: imgW, h: imgH,
           dataUrl: state.pendingImageDataUrl,
           opacity: state.opacity
         };
@@ -331,36 +385,21 @@
           getPageAnnots().push(annot);
           state.selectedId = annot.id;
           commitHistory();
-          redrawOverlay();
+          triggerRipple(pos.x, pos.y, '#2563eb');
         });
         return;
       }
 
-      // Drawing / drag shapes
       state.dragMode = 'draw';
       state.dragStart = pos;
       if (state.tool === 'draw') {
-        state.draftAnnot = {
-          id: crypto.randomUUID(),
-          type: 'draw',
-          points: [pos],
-          color: state.color,
-          lineWidth: state.lineWidth,
-          opacity: state.opacity
-        };
+        state.draftAnnot = { id: crypto.randomUUID(), type: 'draw', points: [pos], color: state.color, lineWidth: state.lineWidth, opacity: state.opacity };
       } else if (state.tool === 'line' || state.tool === 'arrow') {
-        state.draftAnnot = {
-          id: crypto.randomUUID(),
-          type: state.tool,
-          x1: pos.x, y1: pos.y, x2: pos.x, y2: pos.y,
-          color: state.color,
-          lineWidth: state.lineWidth,
-          opacity: state.opacity
-        };
+        state.draftAnnot = { id: crypto.randomUUID(), type: state.tool, x1: pos.x, y1: pos.y, x2: pos.x, y2: pos.y, color: state.color, lineWidth: state.lineWidth, opacity: state.opacity };
       } else {
         state.draftAnnot = {
           id: crypto.randomUUID(),
-          type: state.tool, // rect | circle | highlight | whiteout
+          type: state.tool,
           x: pos.x, y: pos.y, w: 0, h: 0,
           color: state.tool === 'highlight' ? '#facc15' : state.color,
           fill: state.fillShape,
@@ -372,9 +411,33 @@
     }
 
     function onPointerMove(e) {
-      if (!state.dragMode) return;
-      e.preventDefault();
       const pos = getNormPos(e);
+      if (!state.dragMode) {
+        if (state.tool === 'select') {
+          if (hitResizeHandle(pos)) overlayCanvas.style.cursor = 'nwse-resize';
+          else if (hitTest(pos)) overlayCanvas.style.cursor = 'move';
+          else overlayCanvas.style.cursor = 'default';
+        }
+        return;
+      }
+      e.preventDefault();
+
+      if (state.dragMode === 'resize' && state.selectedId) {
+        const target = getPageAnnots().find(a => a.id === state.selectedId);
+        const orig = state.dragMoveOffset?.orig;
+        if (!target || !orig) return;
+        const newW = Math.max(0.03, orig.w + (pos.x - state.dragStart.x));
+        if (target.type === 'image') {
+          const ratio = orig.h / Math.max(0.001, orig.w);
+          target.w = newW;
+          target.h = newW * ratio;
+        } else {
+          target.w = newW;
+          target.h = Math.max(0.02, orig.h + (pos.y - state.dragStart.y));
+        }
+        redrawOverlay();
+        return;
+      }
 
       if (state.dragMode === 'move' && state.selectedId) {
         const dx = pos.x - state.dragStart.x;
@@ -396,11 +459,9 @@
 
       if (state.dragMode === 'draw' && state.draftAnnot) {
         const d = state.draftAnnot;
-        if (d.type === 'draw') {
-          d.points.push(pos);
-        } else if (d.type === 'line' || d.type === 'arrow') {
-          d.x2 = pos.x; d.y2 = pos.y;
-        } else {
+        if (d.type === 'draw') d.points.push(pos);
+        else if (d.type === 'line' || d.type === 'arrow') { d.x2 = pos.x; d.y2 = pos.y; }
+        else {
           d.x = Math.min(state.dragStart.x, pos.x);
           d.y = Math.min(state.dragStart.y, pos.y);
           d.w = Math.abs(pos.x - state.dragStart.x);
@@ -412,7 +473,7 @@
 
     function onPointerUp() {
       if (!state.dragMode) return;
-      if (state.dragMode === 'move') {
+      if (state.dragMode === 'move' || state.dragMode === 'resize') {
         commitHistory();
       } else if (state.dragMode === 'draw' && state.draftAnnot) {
         const d = state.draftAnnot;
@@ -439,16 +500,6 @@
     overlayCanvas.addEventListener('touchmove', onPointerMove, { passive: false });
     overlayCanvas.addEventListener('touchend', onPointerUp);
 
-    function destroy() {
-      overlayCanvas.removeEventListener('mousedown', onPointerDown);
-      global.removeEventListener('mousemove', onPointerMove);
-      global.removeEventListener('mouseup', onPointerUp);
-      overlayCanvas.removeEventListener('touchstart', onPointerDown);
-      overlayCanvas.removeEventListener('touchmove', onPointerMove);
-      overlayCanvas.removeEventListener('touchend', onPointerUp);
-      state.pdfDoc?.destroy?.();
-    }
-
     return {
       state,
       async init() {
@@ -456,22 +507,23 @@
         state.totalPages = state.pdfDoc.numPages;
         state.currentPage = 1;
         state.history.reset(state.annotations);
-        await renderCurrentPage();
+        await renderCurrentPage(0);
       },
       setTool(tool) {
         state.tool = tool;
-        overlayCanvas.style.cursor = tool === 'select' ? 'move' : tool === 'text' ? 'text' : 'crosshair';
+        overlayCanvas.style.cursor = tool === 'select' ? 'default' : tool === 'text' ? 'text' : 'crosshair';
       },
       async goToPage(num) {
         const clamped = Math.max(1, Math.min(state.totalPages, num));
         if (clamped === state.currentPage) return;
+        const dir = clamped > state.currentPage ? 1 : -1;
         state.currentPage = clamped;
         state.selectedId = null;
-        await renderCurrentPage();
+        await renderCurrentPage(dir);
       },
       async setZoom(z) {
         state.zoom = Math.max(0.5, Math.min(2.5, z));
-        await renderCurrentPage();
+        await renderCurrentPage(0);
       },
       undo() {
         const prev = state.history.undo();
@@ -479,7 +531,7 @@
           state.annotations = prev;
           state.selectedId = null;
           redrawOverlay();
-          if (onAnnotationsChange) onAnnotationsChange(getTotalAnnotationCount());
+          onAnnotationsChange?.(getTotalAnnotationCount());
         }
       },
       redo() {
@@ -488,7 +540,7 @@
           state.annotations = next;
           state.selectedId = null;
           redrawOverlay();
-          if (onAnnotationsChange) onAnnotationsChange(getTotalAnnotationCount());
+          onAnnotationsChange?.(getTotalAnnotationCount());
         }
       },
       deleteSelected() {
@@ -521,8 +573,7 @@
             type: 'image',
             x: 0.5 - widthNorm / 2,
             y: Math.max(0.05, 0.5 - imgH / 2),
-            w: widthNorm,
-            h: imgH,
+            w: widthNorm, h: imgH,
             dataUrl,
             opacity: state.opacity
           };
@@ -530,43 +581,36 @@
           state.selectedId = annot.id;
           state.tool = 'select';
           commitHistory();
-          redrawOverlay();
-        });
-      },
-      setPendingImage(dataUrl, widthNorm = 0.28) {
-        return loadCachedImage(dataUrl).then(img => {
-          state.pendingImageDataUrl = dataUrl;
-          state.pendingImageAspect = (img.naturalHeight || 100) / (img.naturalWidth || 200);
-          state.pendingImageWidthNorm = widthNorm;
+          triggerRipple(0.5, 0.5, '#2563eb');
         });
       },
       getAnnotations() { return state.annotations; },
       getTotalCount: getTotalAnnotationCount,
-      async exportPdf(onProgress) {
-        return FCPro.pdfEngine.applyAnnotationsToPdf(file, state.annotations, onProgress);
-      },
-      destroy
+      async exportPdf(onProgress) { return FCPro.pdfEngine.applyAnnotationsToPdf(file, state.annotations, onProgress); },
+      destroy() {
+        overlayCanvas.removeEventListener('mousedown', onPointerDown);
+        global.removeEventListener('mousemove', onPointerMove);
+        global.removeEventListener('mouseup', onPointerUp);
+        overlayCanvas.removeEventListener('touchstart', onPointerDown);
+        overlayCanvas.removeEventListener('touchmove', onPointerMove);
+        overlayCanvas.removeEventListener('touchend', onPointerUp);
+        state.pdfDoc?.destroy?.();
+      }
     };
   }
 
-  /**
-   * Signature Drawing Pad initializer
-   */
   function initSignaturePad(canvas, { color = '#0f172a', lineWidth = 2.8 } = {}) {
     const ctx = canvas.getContext('2d');
     const ratio = Math.max(1, global.devicePixelRatio || 1);
     const rect = canvas.getBoundingClientRect();
     const w = Math.max(260, Math.round(rect.width || 300));
-    const h = 170;
+    const h = 165;
     canvas.width = w * ratio;
     canvas.height = h * ratio;
     canvas.style.height = `${h}px`;
     ctx.scale(ratio, ratio);
 
-    let drawing = false;
-    let hasInk = false;
-    let penColor = color;
-    let penWidth = lineWidth;
+    let drawing = false, hasInk = false, penColor = color, penWidth = lineWidth;
 
     const getPos = (e) => {
       const r = canvas.getBoundingClientRect();
@@ -586,14 +630,7 @@
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
     };
-    const move = (e) => {
-      if (!drawing) return;
-      e.preventDefault();
-      const p = getPos(e);
-      ctx.lineTo(p.x, p.y);
-      ctx.stroke();
-      hasInk = true;
-    };
+    const move = (e) => { if (!drawing) return; e.preventDefault(); const p = getPos(e); ctx.lineTo(p.x, p.y); ctx.stroke(); hasInk = true; };
     const end = () => { drawing = false; };
 
     canvas.addEventListener('mousedown', start);
@@ -601,7 +638,7 @@
     global.addEventListener('mouseup', end);
     canvas.addEventListener('touchstart', start, { passive: false });
     canvas.addEventListener('touchmove', move, { passive: false });
-    canvas.addEventListener('touchend', end);
+    global.addEventListener('touchend', end);
 
     return {
       setColor(c) { penColor = c; },
@@ -614,7 +651,7 @@
         global.removeEventListener('mouseup', end);
         canvas.removeEventListener('touchstart', start);
         canvas.removeEventListener('touchmove', move);
-        canvas.removeEventListener('touchend', end);
+        global.removeEventListener('touchend', end);
       }
     };
   }

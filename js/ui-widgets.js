@@ -135,22 +135,21 @@
         </div>
       </div>
 
-      <div id="res-naming-panel" class="hidden" style="background:var(--bg-subtle);border:1px solid var(--border-light);border-radius:var(--radius-md);padding:14px;margin-bottom:14px;">
+      <div id="res-naming-panel" class="hidden" style="background:var(--bg-subtle);border:1px solid var(--border-light);border-radius:var(--radius-md);padding:12px;margin-bottom:13px;">
         <div class="row-3">
           <div>
             <label class="field-label">Prefix</label>
-            <input type="text" class="input" id="res-prefix" placeholder="e.g. final_" value="${escapeHtml(prefix)}">
+            <input type="text" class="input" id="res-prefix" placeholder="final_" value="${escapeHtml(prefix)}">
           </div>
           <div>
-            <label class="field-label">Custom Name</label>
-            <input type="text" class="input" id="res-custom" placeholder="Leave blank for original" value="${escapeHtml(customName)}">
+            <label class="field-label">Name</label>
+            <input type="text" class="input" id="res-custom" placeholder="Original" value="${escapeHtml(customName)}">
           </div>
           <div>
             <label class="field-label">Suffix</label>
-            <input type="text" class="input" id="res-suffix" placeholder="e.g. _compressed" value="${escapeHtml(suffix)}">
+            <input type="text" class="input" id="res-suffix" placeholder="_out" value="${escapeHtml(suffix)}">
           </div>
         </div>
-        <p class="field-hint" style="margin-top:8px;">Changes apply immediately to every Download button and ZIP archive.</p>
       </div>
 
       <div class="results-list" id="res-list"></div>

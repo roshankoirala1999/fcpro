@@ -15,11 +15,12 @@ Works smoothly on **GitHub Pages, any web host, or directly on your PC** (even b
 - **Extract / Remove Pages** — Select all, odd, even, or invert selection to keep or remove specific pages visually.
 
 ### Optimize PDF
-- **Compress PDF** — iLovePDF-style compression levels:
-  - **Lossless Cleanup** (rebuilds xref object streams & strips metadata while keeping selectable vector text intact)
-  - **Less Compression (200 DPI)**, **Recommended (150 DPI)**, **Extreme (96 DPI)**, and **Custom DPI / Quality / Grayscale**
-  - Preserves physical page sizes (in PDF points), samples up to 3 pages for realistic size estimates, and warns if output exceeds original size.
+- **Compress PDF** — Production vector-preserving compression engine:
+  - **Smart Max Quality** — Surgically recompresses embedded PDF images (`DCTDecode`, `FlateDecode` with PNG predictors, raw bitmaps, and `/SMask` alpha preservation) while keeping 100% of vector text, fonts, and links crisp and selectable.
+  - **Balanced / Lossless / Extreme / Target KB / Custom** — Garbage-collects dead objects into PDF 1.5 object streams, compares hybrid passes, solves exact KB upload limits, and never outputs a larger file than the original.
 - **Repair & Flatten PDF** — Rebuild corrupted object streams and flatten AcroForm fields losslessly, or apply full raster read-only lock.
+
+> **Offline User Guide**: Download the complete multi-page PDF manual directly from the app header/footer or at [`assets/FileCraft-Pro-Guide.pdf`](assets/FileCraft-Pro-Guide.pdf).
 
 ### Edit & Sign PDF
 - **Edit & Annotate PDF** — Interactive multi-page canvas editor with **Select/Move**, **Text**, **Freehand Draw**, **Highlighter**, **Rectangle**, **Circle**, **Arrow**, **Whiteout / Redact**, **Quick Stamps** (`APPROVED`, `CONFIDENTIAL`, `DRAFT`, `PAID`, `COPY`, `URGENT`), **Image/Logo placement**, zoom (50%–250%), and undo/redo.

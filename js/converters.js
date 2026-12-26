@@ -95,12 +95,27 @@
     return new Blob([buf], { type: 'image/bmp' });
   }
 
+  let avifSupported = null;
+  async function supportsAvif() {
+    if (avifSupported !== null) return avifSupported;
+    try {
+      const c = document.createElement('canvas');
+      c.width = c.height = 2;
+      const b = await new Promise(res => c.toBlob(res, 'image/avif', 0.8));
+      avifSupported = !!(b && b.type === 'image/avif');
+    } catch (_) {
+      avifSupported = false;
+    }
+    return avifSupported;
+  }
+
   /**
    * Transform / convert / resize / rotate / flip / filter any image
+   * Uses multi-step progressive downscaling for razor-sharp resizing with minimal loss.
    */
   async function convertImage(file, options = {}) {
     const {
-      format = 'png',        // 'png' | 'jpeg' | 'webp' | 'bmp' | 'ico'
+      format = 'png',          // 'png' | 'jpeg' | 'webp' | 'avif' | 'bmp' | 'ico'
       quality = 0.92,
       resizeMode = 'original', // 'original' | 'percent' | 'exact' | 'maxWidth'
       percent = 100,
@@ -111,18 +126,20 @@
       rotate = 0,
       flipH = false,
       flipV = false,
-      filter = 'none',       // 'none' | 'grayscale' | 'sepia' | 'invert' | 'bright' | 'contrast'
+      filter = 'none',
       bgColor = '#FFFFFF'
     } = options;
 
     const img = await loadImage(file);
-    let natW = img.naturalWidth || img.width;
-    let natH = img.naturalHeight || img.height;
+    const natW = img.naturalWidth || img.width;
+    const natH = img.naturalHeight || img.height;
 
     const rot = FCPro.pdfEngine.normalizeAngle(rotate);
     const swap = rot === 90 || rot === 270;
-    let targetW = swap ? natH : natW;
-    let targetH = swap ? natW : natH;
+    const baseW = swap ? natH : natW;
+    const baseH = swap ? natW : natH;
+    let targetW = baseW;
+    let targetH = baseH;
 
     if (resizeMode === 'percent' && percent > 0) {
       const f = percent / 100;
@@ -151,18 +168,16 @@
       }
     }
 
-    const canvas = document.createElement('canvas');
-    canvas.width = targetW;
-    canvas.height = targetH;
-    const ctx = canvas.getContext('2d');
-
+    // Step 1: Apply rotation / flip / filter at native resolution first
+    const oriented = document.createElement('canvas');
+    oriented.width = baseW;
+    oriented.height = baseH;
+    const octx = oriented.getContext('2d');
     const opaqueOut = format === 'jpeg' || format === 'jpg' || format === 'bmp';
     if (opaqueOut) {
-      ctx.fillStyle = bgColor || '#FFFFFF';
-      ctx.fillRect(0, 0, targetW, targetH);
+      octx.fillStyle = bgColor || '#FFFFFF';
+      octx.fillRect(0, 0, baseW, baseH);
     }
-
-    // Apply CSS filter safely
     const filterMap = {
       none: 'none',
       grayscale: 'grayscale(100%)',
@@ -171,26 +186,33 @@
       bright: 'brightness(118%) contrast(105%)',
       contrast: 'contrast(130%) saturate(110%)'
     };
-    ctx.filter = filterMap[filter] || 'none';
+    octx.filter = filterMap[filter] || 'none';
+    octx.save();
+    octx.translate(baseW / 2, baseH / 2);
+    octx.scale(flipH ? -1 : 1, flipV ? -1 : 1);
+    octx.rotate((rot * Math.PI) / 180);
+    octx.drawImage(img, -natW / 2, -natH / 2, natW, natH);
+    octx.restore();
+    octx.filter = 'none';
 
-    ctx.save();
-    ctx.translate(targetW / 2, targetH / 2);
-    ctx.scale(flipH ? -1 : 1, flipV ? -1 : 1);
-    ctx.rotate((rot * Math.PI) / 180);
-    const drawW = swap ? targetH : targetW;
-    const drawH = swap ? targetW : targetH;
-    ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
-    ctx.restore();
-    ctx.filter = 'none';
+    // Step 2: Multi-step progressive downscale when shrinking
+    const canvas = (targetW === baseW && targetH === baseH)
+      ? oriented
+      : FCPro.pdfEngine.progressiveResizeCanvas(oriented, targetW, targetH, {
+          background: opaqueOut ? (bgColor || '#FFFFFF') : 'transparent'
+        });
 
     let blob;
-    let ext = format === 'jpeg' ? 'jpg' : format;
-    if (format === 'ico') {
+    let outFormat = format;
+    if (outFormat === 'avif' && !(await supportsAvif())) outFormat = 'webp';
+    let ext = outFormat === 'jpeg' ? 'jpg' : outFormat;
+
+    if (outFormat === 'ico') {
       blob = await canvasToIcoBlob(canvas, Math.min(256, Math.max(32, targetW)));
-    } else if (format === 'bmp') {
+    } else if (outFormat === 'bmp') {
       blob = canvasToBmpBlob(canvas);
     } else {
-      const mime = format === 'jpg' ? 'image/jpeg' : `image/${format}`;
+      const mime = outFormat === 'jpg' ? 'image/jpeg' : `image/${outFormat}`;
       blob = await new Promise((resolve, reject) => {
         canvas.toBlob(b => b ? resolve(b) : reject(new Error('Image encoding failed.')), mime, quality);
       });
@@ -199,19 +221,40 @@
   }
 
   /**
-   * Smart Image Compressor with optional Target KB binary-search solver
+   * World-class Image Compressor:
+   * - Supports 'auto' (compares WebP vs JPEG at high perceptual quality & picks smallest)
+   * - Binary-search Target KB solver with progressive downscale fallback
    */
   async function compressImageSmart(file, options = {}) {
     const {
-      format = 'jpeg',
-      quality = 0.78,
+      format = 'auto',
+      quality = 0.80,
       maxWidth = 0,
       targetKB = 0
     } = options;
 
-    if (!targetKB || targetKB <= 0 || format === 'png') {
+    if (format === 'auto' && (!targetKB || targetKB <= 0)) {
+      const candidates = [];
+      const [webpRes, jpgRes] = await Promise.all([
+        convertImage(file, { format: 'webp', quality, resizeMode: maxWidth > 0 ? 'maxWidth' : 'original', maxWidth }),
+        convertImage(file, { format: 'jpeg', quality, resizeMode: maxWidth > 0 ? 'maxWidth' : 'original', maxWidth })
+      ]);
+      candidates.push(webpRes, jpgRes);
+      if (await supportsAvif()) {
+        try {
+          const avifRes = await convertImage(file, { format: 'avif', quality, resizeMode: maxWidth > 0 ? 'maxWidth' : 'original', maxWidth });
+          if (avifRes.blob && avifRes.blob.size > 0) candidates.push(avifRes);
+        } catch (_) {}
+      }
+      candidates.sort((a, b) => a.blob.size - b.blob.size);
+      return candidates[0];
+    }
+
+    const activeFormat = format === 'auto' ? 'webp' : format;
+
+    if (!targetKB || targetKB <= 0 || activeFormat === 'png') {
       return convertImage(file, {
-        format,
+        format: activeFormat,
         quality,
         resizeMode: maxWidth > 0 ? 'maxWidth' : 'original',
         maxWidth
@@ -219,16 +262,15 @@
     }
 
     const targetBytes = targetKB * 1024;
-    let lo = 0.06;
+    let lo = 0.08;
     let hi = 0.96;
     let best = null;
-    let scaleWidth = maxWidth > 0 ? maxWidth : 0;
+    const scaleWidth = maxWidth > 0 ? maxWidth : 0;
 
-    // Step 1: Binary search JPEG/WEBP quality
     for (let iter = 0; iter < 8; iter++) {
       const mid = (lo + hi) / 2;
       const res = await convertImage(file, {
-        format,
+        format: activeFormat,
         quality: mid,
         resizeMode: scaleWidth > 0 ? 'maxWidth' : 'original',
         maxWidth: scaleWidth
@@ -241,19 +283,18 @@
       }
     }
 
-    // Step 2: If even lowest quality exceeded targetKB, gently downscale dimensions
     if (!best) {
       const img = await loadImage(file);
       let curW = scaleWidth > 0 ? Math.min(scaleWidth, img.naturalWidth) : img.naturalWidth;
-      for (let attempt = 0; attempt < 5; attempt++) {
-        curW = Math.max(120, Math.round(curW * 0.76));
+      for (let attempt = 0; attempt < 6; attempt++) {
+        curW = Math.max(120, Math.round(curW * 0.78));
         const res = await convertImage(file, {
-          format,
-          quality: 0.65,
+          format: activeFormat,
+          quality: 0.70,
           resizeMode: 'maxWidth',
           maxWidth: curW
         });
-        best = { ...res, qualityUsed: 0.65 };
+        best = { ...res, qualityUsed: 0.70 };
         if (res.blob.size <= targetBytes) break;
       }
     }
