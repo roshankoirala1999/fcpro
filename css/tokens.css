@@ -1,0 +1,148 @@
+/* ==========================================================================
+   FileCraft Pro — Design Tokens
+   Layout: Sticky top bar, vibrant tool directory home, focused 2-column
+           workspace (preview/canvas + controls) with unified Download Center
+   ========================================================================== */
+
+:root {
+  /* Fonts */
+  --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-body: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-sig-script: 'Dancing Script', cursive;
+  --font-sig-casual: 'Caveat', cursive;
+
+  /* Neutrals — Light Theme */
+  --bg-page: #f6f8fc;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f1f5f9;
+  --bg-muted: #e2e8f0;
+  --bg-glass: rgba(255, 255, 255, 0.86);
+
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-tertiary: #64748b;
+  --text-inverse: #ffffff;
+
+  --border-light: #e2e8f0;
+  --border-strong: #cbd5e1;
+
+  /* Brand & Primary */
+  --brand-primary: #ef4444;
+  --brand-primary-hover: #dc2626;
+  --brand-soft: #fef2f2;
+  --brand-secondary: #2563eb;
+
+  /* Category Color Accents (HSL-tuned for vibrancy + harmony) */
+  --cat-organize: #ef4444;
+  --cat-organize-2: #f97316;
+  --cat-organize-bg: #fff1f0;
+  --cat-organize-text: #c81e1e;
+
+  --cat-optimize: #059669;
+  --cat-optimize-2: #0d9488;
+  --cat-optimize-bg: #ecfdf5;
+  --cat-optimize-text: #047857;
+
+  --cat-edit: #2563eb;
+  --cat-edit-2: #0ea5e9;
+  --cat-edit-bg: #eff6ff;
+  --cat-edit-text: #1d4ed8;
+
+  --cat-to-pdf: #d97706;
+  --cat-to-pdf-2: #ea580c;
+  --cat-to-pdf-bg: #fffbeb;
+  --cat-to-pdf-text: #b45309;
+
+  --cat-from-pdf: #4f46e5;
+  --cat-from-pdf-2: #0891b2;
+  --cat-from-pdf-bg: #eef2ff;
+  --cat-from-pdf-text: #4338ca;
+
+  --cat-media: #e11d48;
+  --cat-media-2: #db2777;
+  --cat-media-bg: #fff1f2;
+  --cat-media-text: #be123c;
+
+  /* Semantic Status */
+  --success: #059669;
+  --success-bg: #ecfdf5;
+  --warning: #d97706;
+  --warning-bg: #fffbeb;
+  --danger: #dc2626;
+  --danger-bg: #fef2f2;
+  --info: #2563eb;
+  --info-bg: #eff6ff;
+
+  /* Elevation & Depth */
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --shadow-sm: 0 2px 6px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-md: 0 10px 24px -6px rgba(15, 23, 42, 0.10), 0 2px 6px rgba(15, 23, 42, 0.05);
+  --shadow-lg: 0 20px 44px -10px rgba(15, 23, 42, 0.16), 0 6px 14px rgba(15, 23, 42, 0.06);
+
+  /* Radii */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 22px;
+  --radius-full: 9999px;
+
+  /* Transitions */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --transition-fast: 150ms var(--ease-out);
+  --transition-base: 240ms var(--ease-out);
+
+  /* Sizing */
+  --header-height: 68px;
+  --container-max: 1360px;
+
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --bg-page: #0b1120;
+  --bg-surface: #131c31;
+  --bg-subtle: #1a2640;
+  --bg-muted: #24324f;
+  --bg-glass: rgba(19, 28, 49, 0.88);
+
+  --text-primary: #f1f5f9;
+  --text-secondary: #cbd5e1;
+  --text-tertiary: #94a3b8;
+  --text-inverse: #0f172a;
+
+  --border-light: #24324f;
+  --border-strong: #33466b;
+
+  --brand-soft: rgba(239, 68, 68, 0.16);
+
+  --cat-organize-bg: rgba(239, 68, 68, 0.16);
+  --cat-organize-text: #fca5a5;
+
+  --cat-optimize-bg: rgba(16, 185, 129, 0.16);
+  --cat-optimize-text: #6ee7b7;
+
+  --cat-edit-bg: rgba(59, 130, 246, 0.18);
+  --cat-edit-text: #93c5fd;
+
+  --cat-to-pdf-bg: rgba(245, 158, 11, 0.16);
+  --cat-to-pdf-text: #fcd34d;
+
+  --cat-from-pdf-bg: rgba(99, 102, 241, 0.18);
+  --cat-from-pdf-text: #a5b4fc;
+
+  --cat-media-bg: rgba(244, 63, 94, 0.16);
+  --cat-media-text: #fda4af;
+
+  --success-bg: rgba(16, 185, 129, 0.16);
+  --warning-bg: rgba(245, 158, 11, 0.16);
+  --danger-bg: rgba(239, 68, 68, 0.16);
+  --info-bg: rgba(59, 130, 246, 0.16);
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 12px 28px -6px rgba(0, 0, 0, 0.48);
+  --shadow-lg: 0 24px 50px -10px rgba(0, 0, 0, 0.62);
+
+  color-scheme: dark;
+}

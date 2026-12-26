@@ -1,0 +1,518 @@
+/* ==========================================================================
+   FileCraft Pro — Universal Converters
+   Image batch conversion/resize/filters/ICO/Target-KB binary-search compression,
+   DOCX/XLSX/CSV/MD/HTML/TXT -> PDF, Data format matrix (CSV/JSON/XLSX/HTML/MD),
+   Markdown <-> HTML <-> Text, and ZIP creator & extractor.
+   ========================================================================== */
+
+(function (global) {
+  'use strict';
+
+  const FCPro = (global.FCPro = global.FCPro || {});
+  const { escapeHtml, detectFileType, getBaseName } = FCPro.utils;
+
+  function loadImage(file) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        resolve(img);
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        reject(new Error(`Could not load image: ${file.name}`));
+      };
+      img.src = url;
+    });
+  }
+
+  /**
+   * Build a valid single-image .ICO container wrapping a PNG payload (supported by all modern OS/browsers).
+   */
+  async function canvasToIcoBlob(canvas, size = 256) {
+    const iconCanvas = document.createElement('canvas');
+    iconCanvas.width = size;
+    iconCanvas.height = size;
+    const ctx = iconCanvas.getContext('2d');
+    const ratio = Math.min(size / canvas.width, size / canvas.height);
+    const dw = Math.round(canvas.width * ratio);
+    const dh = Math.round(canvas.height * ratio);
+    ctx.drawImage(canvas, Math.round((size - dw) / 2), Math.round((size - dh) / 2), dw, dh);
+
+    const pngBlob = await new Promise(res => iconCanvas.toBlob(res, 'image/png'));
+    const pngBytes = new Uint8Array(await pngBlob.arrayBuffer());
+    const header = new Uint8Array(22 + pngBytes.length);
+    const view = new DataView(header.buffer);
+    view.setUint16(0, 0, true);       // reserved
+    view.setUint16(2, 1, true);       // type: 1 = icon
+    view.setUint16(4, 1, true);       // image count
+    header[6] = size >= 256 ? 0 : size;
+    header[7] = size >= 256 ? 0 : size;
+    header[8] = 0;                    // color palette
+    header[9] = 0;                    // reserved
+    view.setUint16(10, 1, true);      // color planes
+    view.setUint16(12, 32, true);     // bpp
+    view.setUint32(14, pngBytes.length, true);
+    view.setUint32(18, 22, true);     // offset
+    header.set(pngBytes, 22);
+    return new Blob([header], { type: 'image/x-icon' });
+  }
+
+  /**
+   * Encode uncompressed 24-bit BMP blob from canvas
+   */
+  function canvasToBmpBlob(canvas) {
+    const w = canvas.width;
+    const h = canvas.height;
+    const ctx = canvas.getContext('2d');
+    const imgData = ctx.getImageData(0, 0, w, h).data;
+    const rowSize = Math.floor((24 * w + 31) / 32) * 4;
+    const pixelArraySize = rowSize * h;
+    const buf = new ArrayBuffer(54 + pixelArraySize);
+    const v = new DataView(buf);
+    v.setUint8(0, 0x42); v.setUint8(1, 0x4D); // BM
+    v.setUint32(2, 54 + pixelArraySize, true);
+    v.setUint32(10, 54, true);
+    v.setUint32(14, 40, true);
+    v.setInt32(18, w, true);
+    v.setInt32(22, h, true); // bottom-up
+    v.setUint16(26, 1, true);
+    v.setUint16(28, 24, true);
+    v.setUint32(34, pixelArraySize, true);
+    const out = new Uint8Array(buf);
+    for (let y = 0; y < h; y++) {
+      const srcY = h - 1 - y;
+      const rowOff = 54 + y * rowSize;
+      for (let x = 0; x < w; x++) {
+        const si = (srcY * w + x) * 4;
+        const di = rowOff + x * 3;
+        out[di] = imgData[si + 2];     // B
+        out[di + 1] = imgData[si + 1]; // G
+        out[di + 2] = imgData[si];     // R
+      }
+    }
+    return new Blob([buf], { type: 'image/bmp' });
+  }
+
+  /**
+   * Transform / convert / resize / rotate / flip / filter any image
+   */
+  async function convertImage(file, options = {}) {
+    const {
+      format = 'png',        // 'png' | 'jpeg' | 'webp' | 'bmp' | 'ico'
+      quality = 0.92,
+      resizeMode = 'original', // 'original' | 'percent' | 'exact' | 'maxWidth'
+      percent = 100,
+      width = 0,
+      height = 0,
+      maxWidth = 0,
+      maintainAspect = true,
+      rotate = 0,
+      flipH = false,
+      flipV = false,
+      filter = 'none',       // 'none' | 'grayscale' | 'sepia' | 'invert' | 'bright' | 'contrast'
+      bgColor = '#FFFFFF'
+    } = options;
+
+    const img = await loadImage(file);
+    let natW = img.naturalWidth || img.width;
+    let natH = img.naturalHeight || img.height;
+
+    const rot = FCPro.pdfEngine.normalizeAngle(rotate);
+    const swap = rot === 90 || rot === 270;
+    let targetW = swap ? natH : natW;
+    let targetH = swap ? natW : natH;
+
+    if (resizeMode === 'percent' && percent > 0) {
+      const f = percent / 100;
+      targetW = Math.max(1, Math.round(targetW * f));
+      targetH = Math.max(1, Math.round(targetH * f));
+    } else if (resizeMode === 'maxWidth' && maxWidth > 0 && targetW > maxWidth) {
+      const f = maxWidth / targetW;
+      targetW = Math.round(maxWidth);
+      targetH = Math.max(1, Math.round(targetH * f));
+    } else if (resizeMode === 'exact' && (width > 0 || height > 0)) {
+      if (maintainAspect) {
+        if (width > 0 && !height) {
+          targetH = Math.max(1, Math.round((targetH * width) / targetW));
+          targetW = Math.round(width);
+        } else if (height > 0 && !width) {
+          targetW = Math.max(1, Math.round((targetW * height) / targetH));
+          targetH = Math.round(height);
+        } else {
+          const r = Math.min(width / targetW, height / targetH);
+          targetW = Math.max(1, Math.round(targetW * r));
+          targetH = Math.max(1, Math.round(targetH * r));
+        }
+      } else {
+        targetW = Math.max(1, Math.round(width || targetW));
+        targetH = Math.max(1, Math.round(height || targetH));
+      }
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext('2d');
+
+    const opaqueOut = format === 'jpeg' || format === 'jpg' || format === 'bmp';
+    if (opaqueOut) {
+      ctx.fillStyle = bgColor || '#FFFFFF';
+      ctx.fillRect(0, 0, targetW, targetH);
+    }
+
+    // Apply CSS filter safely
+    const filterMap = {
+      none: 'none',
+      grayscale: 'grayscale(100%)',
+      sepia: 'sepia(85%)',
+      invert: 'invert(100%)',
+      bright: 'brightness(118%) contrast(105%)',
+      contrast: 'contrast(130%) saturate(110%)'
+    };
+    ctx.filter = filterMap[filter] || 'none';
+
+    ctx.save();
+    ctx.translate(targetW / 2, targetH / 2);
+    ctx.scale(flipH ? -1 : 1, flipV ? -1 : 1);
+    ctx.rotate((rot * Math.PI) / 180);
+    const drawW = swap ? targetH : targetW;
+    const drawH = swap ? targetW : targetH;
+    ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
+    ctx.restore();
+    ctx.filter = 'none';
+
+    let blob;
+    let ext = format === 'jpeg' ? 'jpg' : format;
+    if (format === 'ico') {
+      blob = await canvasToIcoBlob(canvas, Math.min(256, Math.max(32, targetW)));
+    } else if (format === 'bmp') {
+      blob = canvasToBmpBlob(canvas);
+    } else {
+      const mime = format === 'jpg' ? 'image/jpeg' : `image/${format}`;
+      blob = await new Promise((resolve, reject) => {
+        canvas.toBlob(b => b ? resolve(b) : reject(new Error('Image encoding failed.')), mime, quality);
+      });
+    }
+    return { blob, ext, width: targetW, height: targetH };
+  }
+
+  /**
+   * Smart Image Compressor with optional Target KB binary-search solver
+   */
+  async function compressImageSmart(file, options = {}) {
+    const {
+      format = 'jpeg',
+      quality = 0.78,
+      maxWidth = 0,
+      targetKB = 0
+    } = options;
+
+    if (!targetKB || targetKB <= 0 || format === 'png') {
+      return convertImage(file, {
+        format,
+        quality,
+        resizeMode: maxWidth > 0 ? 'maxWidth' : 'original',
+        maxWidth
+      });
+    }
+
+    const targetBytes = targetKB * 1024;
+    let lo = 0.06;
+    let hi = 0.96;
+    let best = null;
+    let scaleWidth = maxWidth > 0 ? maxWidth : 0;
+
+    // Step 1: Binary search JPEG/WEBP quality
+    for (let iter = 0; iter < 8; iter++) {
+      const mid = (lo + hi) / 2;
+      const res = await convertImage(file, {
+        format,
+        quality: mid,
+        resizeMode: scaleWidth > 0 ? 'maxWidth' : 'original',
+        maxWidth: scaleWidth
+      });
+      if (res.blob.size <= targetBytes) {
+        best = { ...res, qualityUsed: mid };
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+
+    // Step 2: If even lowest quality exceeded targetKB, gently downscale dimensions
+    if (!best) {
+      const img = await loadImage(file);
+      let curW = scaleWidth > 0 ? Math.min(scaleWidth, img.naturalWidth) : img.naturalWidth;
+      for (let attempt = 0; attempt < 5; attempt++) {
+        curW = Math.max(120, Math.round(curW * 0.76));
+        const res = await convertImage(file, {
+          format,
+          quality: 0.65,
+          resizeMode: 'maxWidth',
+          maxWidth: curW
+        });
+        best = { ...res, qualityUsed: 0.65 };
+        if (res.blob.size <= targetBytes) break;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * DOCX -> PDF (uses mammoth.js -> semantic HTML -> crisp vector PDF)
+   */
+  async function docxToPdf(file, options = {}) {
+    if (!global.mammoth) throw new Error('Mammoth.js failed to load. Check your connection.');
+    const arrayBuffer = await file.arrayBuffer();
+    const result = await global.mammoth.convertToHtml({ arrayBuffer });
+    const sections = FCPro.pdfEngine.htmlToPdfSections(result.value);
+    const pdfBlob = await FCPro.pdfEngine.createVectorTextPdf(sections, {
+      ...options,
+      title: getBaseName(file.name)
+    });
+    return { pdfBlob, html: result.value, warnings: result.messages || [] };
+  }
+
+  /**
+   * Excel / CSV -> PDF
+   */
+  async function spreadsheetToPdf(file, options = {}) {
+    if (!global.XLSX) throw new Error('SheetJS (XLSX) failed to load. Check your connection.');
+    const buf = await file.arrayBuffer();
+    const wb = global.XLSX.read(buf, { type: 'array' });
+    const sheetNames = options.allSheets ? wb.SheetNames : [wb.SheetNames[0]];
+    const sections = [];
+
+    for (let s = 0; s < sheetNames.length; s++) {
+      const name = sheetNames[s];
+      if (s > 0) sections.push({ type: 'pagebreak' });
+      sections.push({ type: 'h2', text: name });
+      const ws = wb.Sheets[name];
+      const rows = global.XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+      if (rows.length) {
+        sections.push({ type: 'table', rows: rows.slice(0, 600), hasHeader: true });
+      }
+    }
+
+    const pdfBlob = await FCPro.pdfEngine.createVectorTextPdf(sections, {
+      pageSize: options.pageSize || 'a4',
+      orientation: options.orientation || 'landscape',
+      fontSize: options.fontSize || 9.5,
+      margin: 34,
+      title: getBaseName(file.name)
+    });
+    return { pdfBlob, sheetCount: sheetNames.length, sheetNames: wb.SheetNames };
+  }
+
+  /**
+   * Text / Markdown / HTML / Code -> PDF
+   */
+  async function textOrMarkupToPdf(text, inputMode = 'md', options = {}) {
+    let sections = [];
+    if (inputMode === 'md') {
+      const html = global.marked ? global.marked.parse(text || '') : `<p>${escapeHtml(text)}</p>`;
+      sections = FCPro.pdfEngine.htmlToPdfSections(html);
+    } else if (inputMode === 'html') {
+      sections = FCPro.pdfEngine.htmlToPdfSections(text || '');
+    } else {
+      sections = String(text || '').split(/\r?\n/).map(line => ({ type: 'p', text: line, gapAfter: 1.5 }));
+    }
+    if (!sections.length) sections = [{ type: 'p', text: '' }];
+    return FCPro.pdfEngine.createVectorTextPdf(sections, {
+      ...options,
+      mono: inputMode === 'code' || options.mono
+    });
+  }
+
+  /**
+   * Data Format Matrix Converter: CSV / TSV / JSON / XLSX / HTML / Markdown Table
+   */
+  async function parseDataInput(fileOrText, inputType = 'auto') {
+    let type = inputType;
+    let wb = null;
+
+    if (typeof fileOrText === 'string') {
+      const trimmed = fileOrText.trim();
+      if (type === 'auto') {
+        type = (trimmed.startsWith('[') || trimmed.startsWith('{')) ? 'json' : 'csv';
+      }
+      if (type === 'json') {
+        const parsed = JSON.parse(trimmed);
+        const arr = Array.isArray(parsed) ? parsed : [parsed];
+        const ws = global.XLSX.utils.json_to_sheet(arr);
+        return { rows: global.XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' }), json: arr };
+      }
+      wb = global.XLSX.read(trimmed, { type: 'string' });
+    } else {
+      if (type === 'auto') {
+        const det = detectFileType(fileOrText);
+        type = det === 'json' ? 'json' : det === 'xlsx' ? 'xlsx' : 'csv';
+      }
+      if (type === 'json') {
+        const txt = await fileOrText.text();
+        const parsed = JSON.parse(txt);
+        const arr = Array.isArray(parsed) ? parsed : [parsed];
+        const ws = global.XLSX.utils.json_to_sheet(arr);
+        return { rows: global.XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' }), json: arr };
+      }
+      const buf = await fileOrText.arrayBuffer();
+      wb = global.XLSX.read(buf, { type: 'array' });
+    }
+
+    const firstSheet = wb.Sheets[wb.SheetNames[0]];
+    const rows = global.XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: '' });
+    const json = global.XLSX.utils.sheet_to_json(firstSheet, { defval: '' });
+    return { rows, json, sheetNames: wb.SheetNames };
+  }
+
+  function convertDataRows(rows, json, targetFormat = 'csv') {
+    if (!global.XLSX) throw new Error('SheetJS (XLSX) failed to load.');
+    if (targetFormat === 'json') {
+      const content = JSON.stringify(json, null, 2);
+      return { blob: new Blob([content], { type: 'application/json' }), ext: 'json', preview: content };
+    }
+    if (targetFormat === 'xlsx') {
+      const ws = global.XLSX.utils.aoa_to_sheet(rows);
+      const wb = global.XLSX.utils.book_new();
+      global.XLSX.utils.book_append_sheet(wb, ws, 'Sheet1');
+      const out = global.XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+      return { blob: new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), ext: 'xlsx', preview: null };
+    }
+    if (targetFormat === 'csv' || targetFormat === 'tsv') {
+      const sep = targetFormat === 'tsv' ? '\t' : ',';
+      const content = rows.map(r => r.map(v => {
+        const s = String(v ?? '');
+        return (s.includes(sep) || s.includes('"') || s.includes('\n')) ? `"${s.replace(/"/g, '""')}"` : s;
+      }).join(sep)).join('\n');
+      return { blob: new Blob([content], { type: targetFormat === 'tsv' ? 'text/tab-separated-values' : 'text/csv' }), ext: targetFormat, preview: content };
+    }
+    if (targetFormat === 'md') {
+      if (!rows.length) return { blob: new Blob([''], { type: 'text/markdown' }), ext: 'md', preview: '' };
+      const header = rows[0].map(v => String(v ?? '').replace(/\|/g, '\\|'));
+      const sep = header.map(() => '---');
+      const body = rows.slice(1).map(r => r.map(v => String(v ?? '').replace(/\|/g, '\\|')));
+      const lines = [
+        `| ${header.join(' | ')} |`,
+        `| ${sep.join(' | ')} |`,
+        ...body.map(r => `| ${r.join(' | ')} |`)
+      ];
+      const content = lines.join('\n');
+      return { blob: new Blob([content], { type: 'text/markdown' }), ext: 'md', preview: content };
+    }
+    if (targetFormat === 'html') {
+      const head = rows[0] ? `<thead><tr>${rows[0].map(c => `<th>${escapeHtml(c)}</th>`).join('')}</tr></thead>` : '';
+      const body = `<tbody>${rows.slice(1).map(r => `<tr>${r.map(c => `<td>${escapeHtml(c)}</td>`).join('')}</tr>`).join('')}</tbody>`;
+      const content = `<table>\n${head}\n${body}\n</table>`;
+      return { blob: new Blob([content], { type: 'text/html' }), ext: 'html', preview: content };
+    }
+    throw new Error(`Unsupported target format: ${targetFormat}`);
+  }
+
+  /**
+   * Markdown <-> HTML <-> Text
+   */
+  function htmlToPlainText(html) {
+    const doc = new DOMParser().parseFromString(html || '', 'text/html');
+    return (doc.body.innerText || doc.body.textContent || '').trim();
+  }
+
+  function htmlToMarkdown(html) {
+    const doc = new DOMParser().parseFromString(html || '', 'text/html');
+    function walk(node) {
+      if (node.nodeType === 3) return node.textContent;
+      if (node.nodeType !== 1) return '';
+      const tag = node.tagName.toLowerCase();
+      const inner = Array.from(node.childNodes).map(walk).join('');
+      switch (tag) {
+        case 'h1': return `# ${inner.trim()}\n\n`;
+        case 'h2': return `## ${inner.trim()}\n\n`;
+        case 'h3': return `### ${inner.trim()}\n\n`;
+        case 'h4': return `#### ${inner.trim()}\n\n`;
+        case 'p': return `${inner.trim()}\n\n`;
+        case 'br': return '\n';
+        case 'strong': case 'b': return `**${inner}**`;
+        case 'em': case 'i': return `*${inner}*`;
+        case 'code': return node.parentElement?.tagName.toLowerCase() === 'pre' ? inner : `\`${inner}\``;
+        case 'pre': return `\`\`\`\n${inner.trim()}\n\`\`\`\n\n`;
+        case 'blockquote': return inner.trim().split('\n').map(l => `> ${l}`).join('\n') + '\n\n';
+        case 'li': return `- ${inner.trim()}\n`;
+        case 'ul': case 'ol': return `${inner}\n`;
+        case 'hr': return `---\n\n`;
+        case 'a': return `[${inner}](${node.getAttribute('href') || ''})`;
+        default: return inner;
+      }
+    }
+    return walk(doc.body).replace(/\n{3,}/g, '\n\n').trim();
+  }
+
+  function convertMarkup(input, from = 'md', to = 'html') {
+    if (from === to) return { text: input, ext: to === 'text' ? 'txt' : to };
+    let html = input;
+    if (from === 'md') {
+      html = global.marked ? global.marked.parse(input || '') : `<pre>${escapeHtml(input)}</pre>`;
+    } else if (from === 'text') {
+      html = String(input || '').split(/\n{2,}/).map(p => `<p>${escapeHtml(p).replace(/\n/g, '<br>')}</p>`).join('\n');
+    }
+
+    if (to === 'html') return { text: html, ext: 'html', rendered: html };
+    if (to === 'text') return { text: htmlToPlainText(html), ext: 'txt', rendered: html };
+    if (to === 'md') return { text: htmlToMarkdown(html), ext: 'md', rendered: html };
+    return { text: input, ext: 'txt', rendered: html };
+  }
+
+  /**
+   * ZIP Archive utilities
+   */
+  async function createZipFromFiles(files, level = 6, onProgress) {
+    const zip = new global.JSZip();
+    const seen = new Map();
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      let name = f.name;
+      if (seen.has(name)) {
+        const n = seen.get(name) + 1;
+        seen.set(name, n);
+        const dot = name.lastIndexOf('.');
+        name = dot > 0 ? `${name.slice(0, dot)}_${n}${name.slice(dot)}` : `${name}_${n}`;
+      } else seen.set(name, 1);
+      zip.file(name, f);
+      if (onProgress) onProgress(i + 1, files.length, `Adding ${f.name}…`);
+    }
+    return zip.generateAsync({
+      type: 'blob',
+      compression: level > 0 ? 'DEFLATE' : 'STORE',
+      compressionOptions: { level: Math.max(1, Math.min(9, level)) }
+    });
+  }
+
+  async function inspectZip(file) {
+    const buf = await file.arrayBuffer();
+    const zip = await global.JSZip.loadAsync(buf);
+    const entries = [];
+    zip.forEach((relPath, entry) => {
+      if (!entry.dir) {
+        entries.push({
+          name: relPath,
+          size: entry._data?.uncompressedSize || 0,
+          entry
+        });
+      }
+    });
+    return { zip, entries };
+  }
+
+  FCPro.converters = {
+    convertImage,
+    compressImageSmart,
+    docxToPdf,
+    spreadsheetToPdf,
+    textOrMarkupToPdf,
+    parseDataInput,
+    convertDataRows,
+    convertMarkup,
+    createZipFromFiles,
+    inspectZip
+  };
+})(window);

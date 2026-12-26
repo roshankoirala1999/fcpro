@@ -1,71 +1,81 @@
-Of course. Here is a user guide on how to use the File Toolbox application.
+# FileCraft Pro — Complete PDF Editor & Universal File Suite
 
-Getting Started
-When you first open the app, you will see two options:
+A fast, colorful, **100% client-side** PDF editor and universal file converter built by **Roshan Koirala**. Every operation runs directly inside your browser—**your files are never uploaded to any server**.
 
-File Converter: For changing file types, merging files, and performing edits.
+Works smoothly on **GitHub Pages, any web host, or directly on your PC** (even by opening `index.html` locally with an internet connection for CDN engines).
 
-File Compressor: For reducing the file size of a single image or PDF.
+---
 
-Click on the tool you wish to use.
+## Features & All 24 Tools
 
-How to use the 📁 File Converter
-Upload Files:
+### Organize PDF
+- **Merge PDF** — Combine multiple PDFs and images (JPG, PNG, WEBP, GIF, BMP, SVG) in any order with drag-and-drop sorting, per-file rotation, page-size matching, margins, and metadata stripping.
+- **Split PDF** — Split by custom ranges (`1-3, 5, 7-9`, `odd`, `even`, `last`), every `N` pages, burst every page into individual PDFs, or extract ranges into one PDF.
+- **Organize & Rotate Pages** — Visual thumbnail manager to rotate individual pages left/right (`±90°`), drag to reorder, duplicate, insert blank pages, reverse order, delete, and undo/redo (`Ctrl+Z / Y`). Properly preserves pre-existing PDF rotation metadata.
+- **Extract / Remove Pages** — Select all, odd, even, or invert selection to keep or remove specific pages visually.
 
-Click the "Click to upload" box or drag and drop your files (PDF, JPG, PNG, WEBP) into the area.
+### Optimize PDF
+- **Compress PDF** — iLovePDF-style compression levels:
+  - **Lossless Cleanup** (rebuilds xref object streams & strips metadata while keeping selectable vector text intact)
+  - **Less Compression (200 DPI)**, **Recommended (150 DPI)**, **Extreme (96 DPI)**, and **Custom DPI / Quality / Grayscale**
+  - Preserves physical page sizes (in PDF points), samples up to 3 pages for realistic size estimates, and warns if output exceeds original size.
+- **Repair & Flatten PDF** — Rebuild corrupted object streams and flatten AcroForm fields losslessly, or apply full raster read-only lock.
 
-You can select multiple files at once.
+### Edit & Sign PDF
+- **Edit & Annotate PDF** — Interactive multi-page canvas editor with **Select/Move**, **Text**, **Freehand Draw**, **Highlighter**, **Rectangle**, **Circle**, **Arrow**, **Whiteout / Redact**, **Quick Stamps** (`APPROVED`, `CONFIDENTIAL`, `DRAFT`, `PAID`, `COPY`, `URGENT`), **Image/Logo placement**, zoom (50%–250%), and undo/redo.
+- **Sign PDF** — Draw on a smooth signature pad, type in handwriting fonts (with optional date line), or upload a PNG/JPG signature and position it on any page.
+- **Add Watermark** — Text or logo watermark with opacity, angle, tiled grid or corner layout, and page range.
+- **Add Page Numbers** — 6-position grid picker, custom format (`Page 1 of N`, `1 / N`, `Page 1`, `1`), starting number, margin, color, and cover-page skip.
+- **Crop & Resize PDF** — Trim page margins in points or standardize pages to A4, Letter, Legal, A3, or A5.
+- **PDF Metadata & Privacy** — Inspect/edit Title, Author, Subject, Keywords, Creator, and Producer, or strip all hidden metadata in one click.
 
-Manage Your Files:
+### Convert to PDF
+- **Images to PDF** — Convert JPG, PNG, WEBP, GIF, BMP, SVG, and ICO into a print-ready PDF with layout, orientation, margin, and quality controls.
+- **Word (`.docx`) to PDF** — Converts Word documents to clean, crisp, selectable vector PDFs using `mammoth.js`.
+- **Excel & CSV to PDF** — Formats `.xlsx`, `.xls`, `.ods`, `.csv`, and `.tsv` worksheets into multi-page PDF grid tables.
+- **Text / Markdown / HTML / Code to PDF** — Paste or upload markup/code to generate crisp vector PDFs.
 
-Once uploaded, you will see a preview card for each file.
+### Convert from PDF
+- **PDF to Images** — Export to PNG, JPG, or WEBP at 72 / 150 / 200 / 300 DPI with quality slider and page range.
+- **PDF to Word (`.docx`)** — Extracts structured text into an editable `.docx` Word document using `docx.js`.
+- **PDF to Text / Markdown / JSON / CSV** — Reading-order text extraction with live preview and clipboard copy.
 
-Reorder: Click and drag the file cards to change their order for merging.
+### Image, Data & Archive
+- **Image Converter & Resizer** — Batch convert JPG, PNG, WEBP, BMP, ICO, and SVG with resize modes (%, max width, exact px), rotate, flip, color filters, and custom background fill.
+- **Image Compressor** — Live **Before/After split comparison slider** plus an automatic **Target KB binary-search solver** for passport/portal upload limits.
+- **Data & Sheet Converter** — Convert between **CSV, TSV, JSON, XLSX, HTML Table, and Markdown Table** with live table preview.
+- **Markdown ↔ HTML ↔ Text** — Transform markup with live rendered preview.
+- **ZIP Creator & Extractor** — Create compressed ZIP archives from any files or inspect and extract individual files from a `.zip`.
 
-Preview: Click the Preview button on any card to see a larger view of the file.
+---
 
-Edit:
+## Download Center & Ergonomics
+- **Live Rename Options** — Customize output prefix, suffix, or base filename dynamically before downloading.
+- **Batch ZIP Download** — Download multi-file results in one click.
+- **Built-in Preview Modal** — Inspect multi-page PDFs, images, and text before saving.
+- **Workflow Chaining** — Send any finished PDF/image straight into another tool (e.g., Merge → Compress → Sign → Download).
+- **Quick Drop & Search** — Drop any file on the homepage to jump directly to the matching tool, or press `Ctrl+K` / `/` to search tools instantly.
+- **Light & Dark Mode** — Remembers your preference automatically.
 
-For images, click Edit to open an editor where you can rotate the image. Click Save Changes to keep them.
+---
 
-For PDFs, click Edit Pages to open an editor where you can reorder or rotate individual pages. Click Save Changes to apply them.
+## Project Structure
 
-Delete: Click the red trash can icon to remove a file from your list.
-
-Choose Output Options:
-
-Output Format: Select your desired final format (PNG, JPEG, WEBP, or PDF) from the dropdown menu.
-
-Conversion Mode (for multiple files):
-
-Combine: Merges all uploaded files into a single output file. If you choose PDF, it creates one multi-page PDF. If you choose an image format, it creates a ZIP file containing all the converted images.
-
-Separate: Converts each file individually.
-
-Convert and Download:
-
-Click the Convert Files button.
-
-The results will appear below. Click the Download button next to each result to save it to your device.
-
-How to use the 🗜️ File Compressor
-Upload a File:
-
-Click the "Click to upload a single file" box to select one PDF, JPG, or PNG file.
-
-Adjust Compression:
-
-Once uploaded, you will see the file's details and a Compression Quality slider.
-
-Move the slider to adjust the quality (1% is lowest quality/smallest size, 100% is highest quality/largest size).
-
-As you move the slider, watch the Original and Projected size indicators to see an estimate of the final file size.
-
-Compress and Download:
-
-When you are happy with the projected size, click the Compress File button.
-
-A result card will appear with a Download button. Click it to save your compressed file. The new file will be named filename_compressedbyRK.ext.
-
-Navigation
-At any point, you can click the "← Back to Tool Selection" link at the top of either tool's view to return to the main menu. This will reset the current tool.
+```text
+fcpro/
+├── index.html          # Main semantic app shell & CDN imports
+├── css/
+│   ├── tokens.css      # Vibrant HSL category color tokens & dark theme
+│   └── styles.css      # Responsive layout, workspace, editors, modals
+├── js/
+│   ├── utils.js        # Escaping, page ranges, downloads, ZIP, drop zones
+│   ├── catalog.js      # Registry & inline SVG icons for all 24 tools
+│   ├── pdf-engine.js   # Core pdf-lib & PDF.js algorithms
+│   ├── converters.js   # Image/ICO/BMP, Target-KB, DOCX/XLSX/MD/Data/ZIP
+│   ├── visual-editor.js# Interactive canvas PDF editor & signature pad
+│   ├── ui-widgets.js   # Reusable Drop Zone, Progress & Download Center
+│   ├── tools-pdf.js    # PDF tool workspaces
+│   ├── tools-convert.js# Document, Image, Data & Archive workspaces
+│   └── app.js          # Router, Ctrl+K search, shortcuts & theming
+└── README.md
+```
