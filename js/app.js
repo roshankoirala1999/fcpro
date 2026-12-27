@@ -357,7 +357,7 @@
     if (titleEl) titleEl.textContent = tool.title;
     const subEl = document.getElementById('ws-subtitle');
     if (subEl) subEl.textContent = tool.desc;
-    document.title = `${tool.title} — FileCraft Pro`;
+    document.title = `${tool.title} — Toolkit Pro`;
 
     const badgeEl = document.getElementById('ws-cat-badge');
     if (badgeEl) {

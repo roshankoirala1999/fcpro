@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * FileCraft Pro — Multi-Page Clean URL Static Generator
+ * Toolkit Pro — Multi-Page Clean URL Static Generator
  * Generates root index.html + 26 dedicated <tool-id>/index.html pages
  * so every tool has its own custom URL (e.g. /date-converter/, /watermark-pdf/)
  * and browser Back/Forward works natively across Netlify, GitHub Pages, and local servers.
@@ -18,7 +18,7 @@ const sandbox = { window: {} };
 vm.runInNewContext(catalogSrc, sandbox);
 const { TOOLS, CATEGORIES } = sandbox.window.FCPro.catalog;
 
-const FAVICON = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23ff4757'/%3E%3Cstop offset='55%25' stop-color='%23ff7f50'/%3E%3Cstop offset='100%25' stop-color='%23f59e0b'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Cpath d='M38 14H20a4 4 0 0 0-4 4v28a4 4 0 0 0 4 4h24a4 4 0 0 0 4-4V24z' fill='none' stroke='%23fff' stroke-width='4' stroke-linejoin='round'/%3E%3Cpolyline points='38 14 38 24 48 24' fill='none' stroke='%23fff' stroke-width='4' stroke-linejoin='round'/%3E%3Cpath d='M25 37l5 5 10-10' fill='none' stroke='%23fff' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E";
+const FAVICON = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23ff4757'/%3E%3Cstop offset='55%25' stop-color='%23ff7f50'/%3E%3Cstop offset='100%25' stop-color='%23f59e0b'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Cg transform='translate(14 14) scale(1.5)' fill='none' stroke='%23fff' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z'/%3E%3C/g%3E%3C/svg%3E";
 
 const THEME_INIT_SCRIPT = `<script>try{var t=localStorage.getItem('fcpro_theme');if(t)document.documentElement.setAttribute('data-theme',t);if(localStorage.getItem('fcpro_reduce_motion')==='1')document.documentElement.setAttribute('data-reduce-motion','true');}catch(e){}</script>`;
 
@@ -77,16 +77,14 @@ function renderHeader(base, isTool) {
   const homeHref = isTool ? '../' : './';
   return `  <header class="app-header">
     <div class="container header-inner">
-      <a href="${homeHref}" class="brand" id="brand-home" aria-label="FileCraft Pro Home">
+      <a href="${homeHref}" class="brand" id="brand-home" aria-label="Toolkit Pro Home">
         <span class="brand-mark" aria-hidden="true">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-            <polyline points="14 2 14 8 20 8"/>
-            <path d="M9 15l2 2 4-4"/>
+            <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>
           </svg>
         </span>
         <span class="brand-text">
-          <span class="brand-name">FileCraft Pro</span>
+          <span class="brand-name">Toolkit Pro</span>
         </span>
       </a>
 
@@ -123,7 +121,7 @@ function renderHeader(base, isTool) {
               <span class="settings-pill" id="settings-theme-pill">Light</span>
             </button>
 
-            <a href="${base}assets/FileCraft-Pro-Guide.pdf" download="FileCraft-Pro-User-Guide.pdf" class="settings-row" id="settings-guide-link" role="menuitem">
+            <a href="${base}assets/Toolkit-Pro-Guide.pdf" download="Toolkit-Pro-User-Guide.pdf" class="settings-row" id="settings-guide-link" role="menuitem">
               <span class="settings-row-left">
                 <span class="settings-row-icon">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><polyline points="9 15 12 18 15 15"/></svg>
@@ -216,7 +214,7 @@ function renderSharedModals() {
 
         <div class="policy-section">
           <h3>No Data Collection</h3>
-          <p>FileCraft Pro operates entirely inside your browser. Every PDF edit, compression, file conversion, date lookup, and financial calculation executes locally in device memory—no files, text, or personal information are ever transmitted to, stored on, or shared with any server.</p>
+          <p>Toolkit Pro operates entirely inside your browser. Every PDF edit, compression, file conversion, date lookup, and financial calculation executes locally in device memory—no files, text, or personal information are ever transmitted to, stored on, or shared with any server.</p>
         </div>
 
         <div class="policy-section">
@@ -226,7 +224,7 @@ function renderSharedModals() {
 
         <div class="policy-section">
           <h3>Independent Utility &amp; Verification Notice</h3>
-          <p>FileCraft Pro is an independent everyday productivity utility created to simplify document workflows, conversions, and routine calculations. It is <strong>not</strong> an official government, banking, tax, or legal service. Always verify important dates, financial schedules, or official filing positions with the relevant authority or a qualified professional.</p>
+          <p>Toolkit Pro is an independent everyday productivity utility created to simplify document workflows, conversions, and routine calculations. It is <strong>not</strong> an official government, banking, tax, or legal service. Always verify important dates, financial schedules, or official filing positions with the relevant authority or a qualified professional.</p>
         </div>
 
         <div class="policy-section">
@@ -274,7 +272,7 @@ function renderSharedModals() {
           <div class="dev-avatar" aria-hidden="true">RK</div>
           <div>
             <div class="dev-credit">Designed &amp; engineered by <strong>Roshan Koirala</strong></div>
-            <div class="dev-tagline">FileCraft Pro · Independent Client-Side Suite</div>
+            <div class="dev-tagline">Toolkit Pro · Independent Client-Side Suite</div>
           </div>
         </div>
 
@@ -303,8 +301,8 @@ function buildHomeHtml() {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>FileCraft Pro — PDF &amp; File Studio</title>
-  <meta name="description" content="FileCraft Pro by Roshan Koirala — fast, colorful, minimalist browser-based PDF editor, smart compressor, converters, AD/BS date converter, and financial calculator.">
+  <title>Toolkit Pro — PDF &amp; File Studio</title>
+  <meta name="description" content="Toolkit Pro by Roshan Koirala — fast, colorful, minimalist browser-based PDF editor, smart compressor, converters, AD/BS date converter, and financial calculator.">
   <meta name="theme-color" content="#ff4757">
   <link rel="icon" type="image/svg+xml" href="${FAVICON}">
   ${THEME_INIT_SCRIPT}
@@ -370,8 +368,8 @@ function buildToolHtml(tool) {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${escapeAttr(tool.title)} — FileCraft Pro</title>
-  <meta name="description" content="${escapeAttr(tool.title)} — ${escapeAttr(tool.desc)}. 100% private browser-based tool by FileCraft Pro.">
+  <title>${escapeAttr(tool.title)} — Toolkit Pro</title>
+  <meta name="description" content="${escapeAttr(tool.title)} — ${escapeAttr(tool.desc)}. 100% private browser-based tool by Toolkit Pro.">
   <meta name="theme-color" content="${escapeAttr(cat.color)}">
   <link rel="icon" type="image/svg+xml" href="${FAVICON}">
   ${THEME_INIT_SCRIPT}

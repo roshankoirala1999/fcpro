@@ -1,8 +1,8 @@
-# FileCraft Pro — Complete PDF Editor & Universal File Suite
+# Toolkit Pro — Complete PDF Editor & Universal File Suite
 
-A fast, colorful, **100% client-side** PDF editor and universal file converter built by **Roshan Koirala**. Every operation runs directly inside your browser—**your files are never uploaded to any server**.
+A fast, colorful, **100% client-side** PDF editor, universal file converter, and everyday utility suite built by **Roshan Koirala**. Every operation runs directly inside your browser—**your files are never uploaded to any server**.
 
-Works smoothly on **GitHub Pages, any web host, or directly on your PC** (even by opening `index.html` locally with an internet connection for CDN engines).
+Works smoothly on **GitHub Pages, Netlify, any web host, or directly on your PC** (even by opening `index.html` locally with an internet connection for CDN engines).
 
 ---
 
@@ -20,7 +20,7 @@ Works smoothly on **GitHub Pages, any web host, or directly on your PC** (even b
   - **Balanced / Lossless / Extreme / Target KB / Custom** — Garbage-collects dead objects into PDF 1.5 object streams, compares hybrid passes, solves exact KB upload limits, and never outputs a larger file than the original.
 - **Repair & Flatten** — Rebuild corrupted object streams and flatten AcroForm fields losslessly, or apply full raster read-only lock.
 
-> **Offline User Manual**: Download the complete 6-page PDF manual covering the working and uses of every tool via **Settings → User Manual (PDF)** or directly at [`assets/FileCraft-Pro-Guide.pdf`](assets/FileCraft-Pro-Guide.pdf).
+> **Offline User Manual**: Download the complete 6-page PDF manual covering the working and uses of every tool via **Settings → User Manual (PDF)** or directly at [`assets/Toolkit-Pro-Guide.pdf`](assets/Toolkit-Pro-Guide.pdf).
 
 ### Edit & Sign PDF
 - **Edit PDF (Live Layers)** — Interactive multi-page canvas editor with **Select/Move**, **Text**, **Freehand Draw**, **Highlighter**, **Rectangle**, **Circle**, **Arrow**, **Whiteout / Redact**, and **Image/Logo** layers. Manage every item in the **Layers panel** to live-edit text, font family (`Helvetica`, `Times`, `Courier`), bold, size, color, opacity, visibility, and z-order with Undo/Redo.
@@ -74,7 +74,7 @@ fcpro/
 ├── scripts/
 │   └── generate-pages.js        # Generates index.html + all 26 dedicated tool HTML pages
 ├── assets/
-│   └── FileCraft-Pro-Guide.pdf  # Comprehensive 6-page PDF User Manual (all 26 tools)
+│   └── Toolkit-Pro-Guide.pdf    # Comprehensive 6-page PDF User Manual (all 26 tools)
 ├── css/
 │   ├── tokens.css               # Vibrant HSL category color tokens & dark theme
 │   └── styles.css               # Responsive layout, @view-transition, layers, crop & calculators

@@ -751,7 +751,7 @@
         alternateRowStyles: { fillColor: [248, 250, 252] },
         didDrawPage: (data) => {
           doc.setFontSize(9); doc.setFont('helvetica', 'normal'); doc.setTextColor(148, 163, 184);
-          doc.text('Generated from FileCraft Pro   |   Dev: Roshan Koirala', data.settings.margin.left, doc.internal.pageSize.height - 10);
+          doc.text('Generated from Toolkit Pro   |   Dev: Roshan Koirala', data.settings.margin.left, doc.internal.pageSize.height - 10);
           doc.text(`Page ${doc.internal.getNumberOfPages()}`, doc.internal.pageSize.width - data.settings.margin.right - 15, doc.internal.pageSize.height - 10);
         }
       });
@@ -823,7 +823,7 @@
     q('#fin-btn-std').addEventListener('click', () => { dlMode = 'standard'; q('#fin-btn-std').classList.add('active'); q('#fin-btn-cst').classList.remove('active'); q('#fin-cst-fields').classList.add('hidden'); });
     q('#fin-btn-cst').addEventListener('click', () => { dlMode = 'custom'; q('#fin-btn-cst').classList.add('active'); q('#fin-btn-std').classList.remove('active'); q('#fin-cst-fields').classList.remove('hidden'); });
     q('#fin-dl-exec').addEventListener('click', () => {
-      let genName = 'FileCraft Pro';
+      let genName = 'Toolkit Pro';
       let dlDate = new Date().toLocaleDateString();
       if (dlMode === 'custom') {
         const n = q('#fin-dl-name').value.trim();

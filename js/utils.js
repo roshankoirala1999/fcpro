@@ -185,7 +185,7 @@
     setTimeout(() => revokeUrl(url), 10000);
   }
 
-  async function downloadAllAsZip(outputs, zipFilename = 'FileCraft_Pro_Outputs.zip', onProgress) {
+  async function downloadAllAsZip(outputs, zipFilename = 'Toolkit_Pro_Outputs.zip', onProgress) {
     const zip = new global.JSZip();
     const usedNames = new Map();
     for (let i = 0; i < outputs.length; i++) {

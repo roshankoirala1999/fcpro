@@ -84,7 +84,7 @@
   function renderResultsCenter(hostEl, {
     outputs = [],            // [{ originalName, ext, blob, originalSize?, note?, textContent? }]
     defaultSuffix = '',
-    zipName = 'FileCraft_Outputs.zip',
+    zipName = 'Toolkit_Pro_Outputs.zip',
     headline = 'Ready to Download',
     onChainTool = null
   }) {

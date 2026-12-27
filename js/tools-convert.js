@@ -108,7 +108,7 @@
           <input type="file" class="sr-only" id="tx-file" accept=".txt,.md,.markdown,.html,.htm,.log,.json,.js,.py,.css,.xml,.yaml,.yml,.sql">
         </label>
       </div>
-      <textarea class="textarea" id="tx-input" style="min-height:340px;" placeholder="# Title&#10;&#10;Write or paste content…"># FileCraft Pro
+      <textarea class="textarea" id="tx-input" style="min-height:340px;" placeholder="# Title&#10;&#10;Write or paste content…"># Toolkit Pro
 
 Write **Markdown**, **HTML**, plain text, or code — export crisp vector PDFs instantly.
 
