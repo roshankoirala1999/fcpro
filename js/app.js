@@ -438,6 +438,8 @@
       if (ed && !inField) {
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); ed.undo(); }
         else if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))) { e.preventDefault(); ed.redo(); }
+        else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') { e.preventDefault(); if (ed.state.selectedId) ed.duplicateById?.(ed.state.selectedId); }
+        else if (e.key === 'Enter' && ed.getSelected?.()?.type === 'text') { e.preventDefault(); ed.startInlineEdit?.(ed.state.selectedId, false); }
         else if (e.key === 'Delete' || e.key === 'Backspace') ed.deleteSelected();
         else if (e.key === 'ArrowRight') ed.goToPage(ed.state.currentPage + 1);
         else if (e.key === 'ArrowLeft') ed.goToPage(ed.state.currentPage - 1);

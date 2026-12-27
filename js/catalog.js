@@ -48,36 +48,36 @@
 
   const TOOLS = [
     { id: 'merge-pdf', title: 'Merge PDF', category: 'organize', icon: 'merge', badge: 'Popular', desc: 'Combine PDFs & images', accept: '.pdf,.jpg,.jpeg,.png,.webp,.bmp,.gif', multiple: true, formats: ['PDF', 'IMG'], keywords: 'combine join' },
-    { id: 'split-pdf', title: 'Split PDF', category: 'organize', icon: 'split', badge: 'Popular', desc: 'Ranges, chunks, or burst', accept: '.pdf', multiple: false, formats: ['PDF', 'ZIP'], keywords: 'cut divide separate' },
-    { id: 'organize-pdf', title: 'Rotate & Organize', category: 'organize', icon: 'organize', badge: 'Visual', desc: 'Rotate, reorder, insert, delete', accept: '.pdf', multiple: false, formats: ['PDF'], keywords: 'rotate turn flip sort page' },
-    { id: 'extract-pages', title: 'Extract Pages', category: 'organize', icon: 'extract', desc: 'Keep or strip pages', accept: '.pdf', multiple: false, formats: ['PDF'], keywords: 'remove delete subset odd even' },
+    { id: 'split-pdf', title: 'Split PDF', category: 'organize', icon: 'split', badge: 'Live', desc: 'Ranges, chunks & burst', accept: '.pdf', multiple: false, formats: ['PDF', 'ZIP'], keywords: 'cut divide separate' },
+    { id: 'organize-pdf', title: 'Rotate & Organize', category: 'organize', icon: 'organize', badge: 'Visual', desc: 'Rotate, reorder & delete', accept: '.pdf', multiple: false, formats: ['PDF'], keywords: 'rotate turn flip sort page' },
+    { id: 'extract-pages', title: 'Extract Pages', category: 'organize', icon: 'extract', desc: 'Keep or remove pages', accept: '.pdf', multiple: false, formats: ['PDF'], keywords: 'remove delete subset odd even' },
 
     { id: 'compress-pdf', title: 'Compress PDF', category: 'optimize', icon: 'compress', badge: 'Max Quality', desc: 'Vector-safe smart shrink', accept: '.pdf', multiple: false, formats: ['PDF'], keywords: 'reduce shrink optimize size lossless kb' },
-    { id: 'flatten-pdf', title: 'Repair & Flatten', category: 'optimize', icon: 'flatten', desc: 'Rebuild streams or lock pages', accept: '.pdf', multiple: false, formats: ['PDF'], keywords: 'fix repair lock forms' },
+    { id: 'flatten-pdf', title: 'Repair & Flatten', category: 'optimize', icon: 'flatten', desc: 'Repair or lock pages', accept: '.pdf', multiple: false, formats: ['PDF'], keywords: 'fix repair lock forms' },
 
-    { id: 'edit-pdf', title: 'Edit PDF', category: 'edit', icon: 'edit', badge: 'Layers', desc: 'Live text layers, draw, highlight, redact', accept: '.pdf', multiple: false, formats: ['PDF'], keywords: 'annotate markup redact layers text box' },
-    { id: 'sign-pdf', title: 'Sign PDF', category: 'edit', icon: 'sign', badge: 'Pro', desc: 'Draw, type, or upload signature', accept: '.pdf', multiple: false, formats: ['PDF'], keywords: 'signature esign autograph' },
-    { id: 'watermark-pdf', title: 'Watermark', category: 'edit', icon: 'watermark', badge: 'Live', desc: 'Multi-layer live text & logo', accept: '.pdf', multiple: false, formats: ['PDF'], keywords: 'brand confidential draft tile layers' },
-    { id: 'page-numbers', title: 'Page Numbers', category: 'edit', icon: 'numbers', desc: 'Custom headers & footers', accept: '.pdf', multiple: false, formats: ['PDF'], keywords: 'pagination numbering' },
-    { id: 'crop-resize-pdf', title: 'Crop & Resize', category: 'edit', icon: 'crop', badge: 'Visual', desc: 'Live visual crop & page range', accept: '.pdf', multiple: false, formats: ['PDF'], keywords: 'trim scale paper margins pages' },
+    { id: 'edit-pdf', title: 'Edit PDF', category: 'edit', icon: 'edit', badge: 'Canva Layers', desc: 'Inline text, resize, rotate & layers', accept: '.pdf', multiple: false, formats: ['PDF'], keywords: 'annotate markup redact layers text box canva rotate resize' },
+    { id: 'sign-pdf', title: 'Sign PDF', category: 'edit', icon: 'sign', badge: 'Pro', desc: 'Draw, type or upload signature', accept: '.pdf', multiple: false, formats: ['PDF'], keywords: 'signature esign autograph' },
+    { id: 'watermark-pdf', title: 'Watermark', category: 'edit', icon: 'watermark', badge: 'Live', desc: 'Live multi-layer text & logo', accept: '.pdf', multiple: false, formats: ['PDF'], keywords: 'brand confidential draft tile layers' },
+    { id: 'page-numbers', title: 'Page Numbers', category: 'edit', icon: 'numbers', badge: 'Live', desc: 'Live headers & footers', accept: '.pdf', multiple: false, formats: ['PDF'], keywords: 'pagination numbering' },
+    { id: 'crop-resize-pdf', title: 'Crop & Resize', category: 'edit', icon: 'crop', badge: 'Visual', desc: 'Visual crop & page range', accept: '.pdf', multiple: false, formats: ['PDF'], keywords: 'trim scale paper margins pages' },
     { id: 'metadata-pdf', title: 'Metadata', category: 'edit', icon: 'meta', desc: 'Edit or strip properties', accept: '.pdf', multiple: false, formats: ['PDF'], keywords: 'properties privacy clean' },
 
     { id: 'images-to-pdf', title: 'Images to PDF', category: 'to-pdf', icon: 'imageToPdf', badge: 'Popular', desc: 'Photos & scans to PDF', accept: '.jpg,.jpeg,.png,.webp,.gif,.bmp,.svg,.ico', multiple: true, formats: ['JPG', 'PNG', 'WEBP'], keywords: 'photo scan album' },
-    { id: 'docx-to-pdf', title: 'Word to PDF', category: 'to-pdf', icon: 'docToPdf', desc: 'DOCX to vector PDF', accept: '.docx', multiple: false, formats: ['DOCX', 'PDF'], keywords: 'word document' },
-    { id: 'excel-to-pdf', title: 'Excel to PDF', category: 'to-pdf', icon: 'sheetToPdf', desc: 'XLSX & CSV tables to PDF', accept: '.xlsx,.xls,.csv,.ods,.tsv', multiple: false, formats: ['XLSX', 'CSV'], keywords: 'spreadsheet sheet' },
-    { id: 'text-to-pdf', title: 'Text / MD to PDF', category: 'to-pdf', icon: 'codeToPdf', desc: 'Markdown, HTML, code to PDF', accept: '.txt,.md,.markdown,.html,.htm,.log,.json,.js,.py,.css,.xml,.yaml,.yml,.sql', multiple: false, formats: ['MD', 'TXT', 'HTML'], keywords: 'markdown html code' },
+    { id: 'docx-to-pdf', title: 'Word to PDF', category: 'to-pdf', icon: 'docToPdf', desc: 'Live DOCX preview to PDF', accept: '.docx', multiple: false, formats: ['DOCX', 'PDF'], keywords: 'word document' },
+    { id: 'excel-to-pdf', title: 'Excel to PDF', category: 'to-pdf', icon: 'sheetToPdf', desc: 'Live sheets to PDF', accept: '.xlsx,.xls,.csv,.ods,.tsv', multiple: false, formats: ['XLSX', 'CSV'], keywords: 'spreadsheet sheet' },
+    { id: 'text-to-pdf', title: 'Text / MD to PDF', category: 'to-pdf', icon: 'codeToPdf', desc: 'Live Markdown & code to PDF', accept: '.txt,.md,.markdown,.html,.htm,.log,.json,.js,.py,.css,.xml,.yaml,.yml,.sql', multiple: false, formats: ['MD', 'TXT', 'HTML'], keywords: 'markdown html code' },
 
     { id: 'pdf-to-images', title: 'PDF to Images', category: 'from-pdf', icon: 'pdfToImg', badge: '300 DPI', desc: 'PNG, JPG, WEBP export', accept: '.pdf', multiple: false, formats: ['PNG', 'JPG', 'WEBP'], keywords: 'render export picture' },
-    { id: 'pdf-to-docx', title: 'PDF to Word', category: 'from-pdf', icon: 'pdfToDoc', desc: 'Editable DOCX document', accept: '.pdf', multiple: false, formats: ['PDF', 'DOCX'], keywords: 'word editable' },
-    { id: 'pdf-to-text', title: 'PDF to Text', category: 'from-pdf', icon: 'pdfToText', desc: 'TXT, Markdown, JSON, CSV', accept: '.pdf', multiple: false, formats: ['TXT', 'MD', 'JSON'], keywords: 'extract parse copy' },
+    { id: 'pdf-to-docx', title: 'PDF to Word', category: 'from-pdf', icon: 'pdfToDoc', desc: 'Live preview to DOCX', accept: '.pdf', multiple: false, formats: ['PDF', 'DOCX'], keywords: 'word editable' },
+    { id: 'pdf-to-text', title: 'PDF to Text', category: 'from-pdf', icon: 'pdfToText', desc: 'Live TXT, MD, JSON, CSV', accept: '.pdf', multiple: false, formats: ['TXT', 'MD', 'JSON'], keywords: 'extract parse copy' },
 
-    { id: 'image-converter', title: 'Image Converter', category: 'media', icon: 'imgConvert', badge: 'Batch', desc: 'Convert, resize, rotate, filters', accept: '.jpg,.jpeg,.png,.webp,.gif,.bmp,.svg,.ico', multiple: true, formats: ['AVIF', 'WEBP', 'PNG', 'JPG', 'ICO'], keywords: 'resize flip filter batch' },
-    { id: 'image-compressor', title: 'Image Compressor', category: 'media', icon: 'imgCompress', badge: 'Target KB', desc: 'Auto-best & before/after slider', accept: '.jpg,.jpeg,.png,.webp,.bmp', multiple: false, formats: ['AUTO', 'WEBP', 'JPG'], keywords: 'shrink passport kb optimize' },
-    { id: 'data-converter', title: 'Data Converter', category: 'media', icon: 'dataConvert', desc: 'CSV, JSON, XLSX, HTML, MD', accept: '.csv,.tsv,.json,.xlsx,.xls,.ods', multiple: false, formats: ['CSV', 'JSON', 'XLSX'], keywords: 'excel spreadsheet table' },
-    { id: 'markdown-converter', title: 'MD ↔ HTML', category: 'media', icon: 'md', desc: 'Markdown, HTML & text', accept: '.md,.markdown,.html,.htm,.txt', multiple: false, formats: ['MD', 'HTML', 'TXT'], keywords: 'markdown html preview' },
-    { id: 'zip-utility', title: 'ZIP Archive', category: 'media', icon: 'archive', desc: 'Bundle or extract ZIP files', accept: '*/*', multiple: true, formats: ['ZIP'], keywords: 'compress unzip extract' },
+    { id: 'image-converter', title: 'Image Converter', category: 'media', icon: 'imgConvert', badge: 'Live', desc: 'Format, resize, rotate & filters', accept: '.jpg,.jpeg,.png,.webp,.gif,.bmp,.svg,.ico', multiple: true, formats: ['AVIF', 'WEBP', 'PNG', 'JPG', 'ICO'], keywords: 'resize flip filter batch' },
+    { id: 'image-compressor', title: 'Image Compressor', category: 'media', icon: 'imgCompress', badge: 'Target KB', desc: 'Live before/after shrink', accept: '.jpg,.jpeg,.png,.webp,.bmp', multiple: false, formats: ['AUTO', 'WEBP', 'JPG'], keywords: 'shrink passport kb optimize' },
+    { id: 'data-converter', title: 'Data Converter', category: 'media', icon: 'dataConvert', desc: 'CSV, JSON, XLSX, MD, HTML', accept: '.csv,.tsv,.json,.xlsx,.xls,.ods', multiple: false, formats: ['CSV', 'JSON', 'XLSX'], keywords: 'excel spreadsheet table' },
+    { id: 'markdown-converter', title: 'MD ↔ HTML', category: 'media', icon: 'md', desc: 'Live Markdown & HTML', accept: '.md,.markdown,.html,.htm,.txt', multiple: false, formats: ['MD', 'HTML', 'TXT'], keywords: 'markdown html preview' },
+    { id: 'zip-utility', title: 'ZIP Archive', category: 'media', icon: 'archive', desc: 'Create or extract ZIP', accept: '*/*', multiple: true, formats: ['ZIP'], keywords: 'compress unzip extract' },
 
-    { id: 'date-converter', title: 'Date Converter', category: 'utilities', icon: 'calendar', badge: 'AD ↔ BS', desc: 'Nepali BS ↔ AD & days count', accept: '', multiple: false, formats: ['AD', 'BS', 'DAYS'], keywords: 'nepali date converter bikram sambat ad bs age days passed' },
+    { id: 'date-converter', title: 'Date Converter', category: 'utilities', icon: 'calendar', badge: 'AD ↔ BS', desc: 'Nepali BS ↔ AD & days', accept: '', multiple: false, formats: ['AD', 'BS', 'DAYS'], keywords: 'nepali date converter bikram sambat ad bs age days passed' },
     { id: 'financial-calc', title: 'Financial Calculator', category: 'utilities', icon: 'calculator', badge: 'EMI · SIP', desc: 'EMI, SIP, RD & PDF breakdown', accept: '', multiple: false, formats: ['EMI', 'SIP', 'RD', 'PDF'], keywords: 'loan interest emi sip rd calculator finance breakdown npr' }
   ];
 

@@ -170,9 +170,9 @@
 
           <div id="dc-ad-box">
             <div class="field">
-              <label class="field-label"><span>Enter AD Date (YYYY-MM-DD)</span><button type="button" class="btn btn-secondary btn-xs" id="dc-today-ad">Today</button></label>
+              <label class="field-label"><span>AD Date</span><button type="button" class="btn btn-secondary btn-xs" id="dc-today-ad">Today</button></label>
               <div style="display:flex;gap:8px;">
-                <input type="text" class="input" id="dc-ad-text" value="1999-09-09" placeholder="YYYY-MM-DD (Press Enter)" style="font-family:var(--font-mono);font-size:1rem;">
+                <input type="text" class="input" id="dc-ad-text" value="1999-09-09" placeholder="YYYY-MM-DD" style="font-family:var(--font-mono);font-size:1rem;">
                 <input type="date" class="input" id="dc-ad-picker" value="1999-09-09" style="max-width:170px;">
               </div>
             </div>
@@ -180,8 +180,8 @@
 
           <div id="dc-bs-box" class="hidden">
             <div class="field">
-              <label class="field-label"><span>Enter BS Date (YYYY-MM-DD)</span><button type="button" class="btn btn-secondary btn-xs" id="dc-today-bs">Today</button></label>
-              <input type="text" class="input" id="dc-bs-text" value="${todayBs.year}-${pad2(todayBs.month)}-${pad2(todayBs.day)}" placeholder="YYYY-MM-DD (Press Enter)" style="font-family:var(--font-mono);font-size:1rem;margin-bottom:10px;">
+              <label class="field-label"><span>BS Date</span><button type="button" class="btn btn-secondary btn-xs" id="dc-today-bs">Today</button></label>
+              <input type="text" class="input" id="dc-bs-text" value="${todayBs.year}-${pad2(todayBs.month)}-${pad2(todayBs.day)}" placeholder="YYYY-MM-DD" style="font-family:var(--font-mono);font-size:1rem;margin-bottom:10px;">
               <div class="row-3">
                 <select class="select" id="dc-bs-y">${Object.keys(BS_MONTH_DAYS).map(y => `<option value="${y}" ${+y === todayBs.year ? 'selected' : ''}>${y} BS</option>`).join('')}</select>
                 <select class="select" id="dc-bs-m">${BS_MONTHS_EN.map((mn, i) => `<option value="${i + 1}" ${i + 1 === todayBs.month ? 'selected' : ''}>${pad2(i + 1)} · ${mn}</option>`).join('')}</select>
@@ -190,7 +190,7 @@
             </div>
           </div>
 
-          <button type="button" class="btn btn-primary btn-lg" id="dc-convert-btn" style="margin-top:6px;">Convert Date</button>
+          <button type="button" class="btn btn-primary btn-lg" id="dc-convert-btn" style="margin-top:4px;">Convert</button>
 
           <div id="dc-result-area" style="margin-top:20px;"></div>
         </div>
@@ -231,7 +231,7 @@
         let adObj, bsObj, weekday, adUtc;
         if (mode === 'ad-to-bs') {
           const parsed = parseYMD(adTextEl.value);
-          if (!parsed) throw new Error('Use YYYY-MM-DD format (e.g. 1999-09-09).');
+          if (!parsed) throw new Error('Use YYYY-MM-DD');
           const res = adToBs(parsed.y, parsed.m, parsed.d);
           adObj = { year: parsed.y, month: parsed.m, day: parsed.d };
           bsObj = { year: res.year, month: res.month, day: res.day };
@@ -239,7 +239,7 @@
           adUtc = res.adUtc;
         } else {
           const parsed = parseYMD(bsTextEl.value);
-          if (!parsed) throw new Error('Use YYYY-MM-DD format (e.g. 2056-05-24).');
+          if (!parsed) throw new Error('Use YYYY-MM-DD');
           const res = bsToAd(parsed.y, parsed.m, parsed.d);
           bsObj = { year: parsed.y, month: parsed.m, day: parsed.d };
           adObj = { year: res.year, month: res.month, day: res.day };
@@ -291,7 +291,7 @@
                 <div class="date-metric-s">${escapeHtml(spanText)}</div>
               </div>
               <div class="date-metric">
-                <div class="date-metric-k">${mode === 'ad-to-bs' ? 'AD Input' : 'BS Input'}</div>
+                <div class="date-metric-k">${mode === 'ad-to-bs' ? 'AD' : 'BS'}</div>
                 <div class="date-metric-v" style="font-size:1rem;">${mode === 'ad-to-bs' ? adIso : bsIso}</div>
                 <div class="date-metric-s">${mode === 'ad-to-bs' ? adLong : bsLong}</div>
               </div>
@@ -299,7 +299,7 @@
           </div>
         `;
         resArea.querySelector('#dc-copy-btn').addEventListener('click', async () => {
-          try { await navigator.clipboard.writeText(copyText); showToast('Copied!', 'success', 1800); } catch (_) {}
+          try { await navigator.clipboard.writeText(copyText); showToast('Copied', 'success', 1600); } catch (_) {}
         });
       } catch (err) {
         resArea.innerHTML = `<div class="file-pill-bar" style="border-color:var(--danger);color:var(--danger);">${escapeHtml(err.message)}</div>`;
@@ -316,7 +316,21 @@
     }));
 
     adPickEl.addEventListener('change', () => { adTextEl.value = adPickEl.value; renderResult(); });
+    adTextEl.addEventListener('input', () => {
+      const p = parseYMD(adTextEl.value);
+      if (p && String(p.y).length === 4) {
+        adPickEl.value = `${p.y}-${pad2(p.m)}-${pad2(p.d)}`;
+        renderResult();
+      }
+    });
     adTextEl.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); adPickEl.value = adTextEl.value; renderResult(); } });
+    bsTextEl.addEventListener('input', () => {
+      const p = parseYMD(bsTextEl.value);
+      if (p && BS_MONTH_DAYS[p.y]) {
+        bsYEl.value = p.y; bsMEl.value = p.m; populateBsDays(p.d);
+        renderResult();
+      }
+    });
     bsTextEl.addEventListener('keydown', e => {
       if (e.key === 'Enter') {
         e.preventDefault();

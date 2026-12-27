@@ -25,7 +25,7 @@
         </div>
         <div>
           <div class="drop-title">${escapeHtml(title)}</div>
-          <div class="drop-desc">${escapeHtml(desc)}</div>
+          ${desc ? `<div class="drop-desc">${escapeHtml(desc)}</div>` : ''}
         </div>
         ${!compact ? `<span class="btn btn-primary btn-lg" style="pointer-events:none;margin-top:6px;">Select File${multiple ? 's' : ''}</span>` : ''}
         <input id="${escapeHtml(id)}" type="file" class="sr-only" ${multiple ? 'multiple' : ''} ${accept && accept !== '*/*' ? `accept="${escapeHtml(accept)}"` : ''}>

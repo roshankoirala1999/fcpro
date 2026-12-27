@@ -1197,15 +1197,64 @@
     const pdfDoc = await PDFDocument.load(new Uint8Array(await file.arrayBuffer()), { ignoreEncryption: true });
     const pages = pdfDoc.getPages();
     const fontCache = {};
-    const getFont = async (family = 'Helvetica', bold = false) => {
-      const key = `${family}_${bold ? 'B' : 'R'}`;
+    const getFont = async (family = 'Helvetica', bold = false, italic = false) => {
+      const key = `${family}_${bold ? 'B' : ''}${italic ? 'I' : 'R'}`;
       if (fontCache[key]) return fontCache[key];
       let std = StandardFonts.Helvetica;
-      if (family === 'TimesRoman') std = bold ? StandardFonts.TimesRomanBold : StandardFonts.TimesRoman;
-      else if (family === 'Courier') std = bold ? StandardFonts.CourierBold : StandardFonts.Courier;
-      else std = bold ? StandardFonts.HelveticaBold : StandardFonts.Helvetica;
+      if (family === 'TimesRoman') {
+        std = bold && italic ? StandardFonts.TimesRomanBoldItalic
+          : bold ? StandardFonts.TimesRomanBold
+          : italic ? StandardFonts.TimesRomanItalic
+          : StandardFonts.TimesRoman;
+      } else if (family === 'Courier') {
+        std = bold && italic ? StandardFonts.CourierBoldOblique
+          : bold ? StandardFonts.CourierBold
+          : italic ? StandardFonts.CourierOblique
+          : StandardFonts.Courier;
+      } else {
+        std = bold && italic ? StandardFonts.HelveticaBoldOblique
+          : bold ? StandardFonts.HelveticaBold
+          : italic ? StandardFonts.HelveticaOblique
+          : StandardFonts.Helvetica;
+      }
       fontCache[key] = await pdfDoc.embedFont(std);
       return fontCache[key];
+    };
+
+    const rotateLocal = (cx, cy, lx, ly, rotDeg) => {
+      const theta = (-(rotDeg || 0) * Math.PI) / 180;
+      const cos = Math.cos(theta), sin = Math.sin(theta);
+      return { x: cx + lx * cos - ly * sin, y: cy + lx * sin + ly * cos };
+    };
+
+    const wrapPdfLines = (rawText, font, size, maxW) => {
+      const paragraphs = String(rawText || '').split('\n');
+      const out = [];
+      for (const para of paragraphs) {
+        const safe = sanitizeWinAnsi(para);
+        if (!safe) { out.push(''); continue; }
+        if (!maxW || maxW < size * 1.5) { out.push(safe); continue; }
+        const words = safe.split(' ');
+        let cur = '';
+        for (const w of words) {
+          const test = cur ? `${cur} ${w}` : w;
+          if (font.widthOfTextAtSize(test, size) <= maxW) {
+            cur = test;
+          } else {
+            if (cur) out.push(cur);
+            if (font.widthOfTextAtSize(w, size) > maxW) {
+              let chunk = '';
+              for (const ch of w) {
+                if (font.widthOfTextAtSize(chunk + ch, size) > maxW) { if (chunk) out.push(chunk); chunk = ch; }
+                else chunk += ch;
+              }
+              cur = chunk;
+            } else cur = w;
+          }
+        }
+        out.push(cur);
+      }
+      return out.length ? out : [''];
     };
 
     const pageKeys = Object.keys(annotationsByPage || {});
@@ -1218,22 +1267,66 @@
 
       const page = pages[pNum - 1];
       const { width: pW, height: pH } = page.getSize();
-      const rot = normalizeAngle(page.getRotation().angle || 0);
+      const pageRot = normalizeAngle(page.getRotation().angle || 0);
 
-      if (rot === 0) {
+      if (pageRot === 0) {
         for (const a of list) {
           const c = hexToRgb01(a.color || '#0f172a');
           const opacity = a.opacity ?? 1;
+          const rotDeg = a.rotation || 0;
+
           if (a.type === 'rect' || a.type === 'whiteout') {
-            const x = a.x * pW, y = pH - (a.y + a.h) * pH, w = a.w * pW, h = a.h * pH;
-            if (a.type === 'whiteout') page.drawRectangle({ x, y, width: w, height: h, color: rgb(1, 1, 1), opacity: 1 });
-            else page.drawRectangle({ x, y, width: w, height: h, color: a.fill ? rgb(c.r, c.g, c.b) : undefined, borderColor: rgb(c.r, c.g, c.b), borderWidth: a.lineWidth || 2, opacity: a.fill ? opacity * 0.25 : opacity, borderOpacity: opacity });
+            const bw = a.w * pW, bh = a.h * pH;
+            const cx = (a.x + a.w / 2) * pW, cy = pH - (a.y + a.h / 2) * pH;
+            const o = rotateLocal(cx, cy, -bw / 2, -bh / 2, rotDeg);
+            if (a.type === 'whiteout') {
+              page.drawRectangle({ x: o.x, y: o.y, width: bw, height: bh, color: rgb(1, 1, 1), opacity: 1, rotate: degrees(-rotDeg) });
+            } else {
+              page.drawRectangle({
+                x: o.x, y: o.y, width: bw, height: bh,
+                color: a.fill ? rgb(c.r, c.g, c.b) : undefined,
+                borderColor: rgb(c.r, c.g, c.b),
+                borderWidth: a.lineWidth || 2,
+                opacity: a.fill ? opacity * 0.25 : opacity,
+                borderOpacity: opacity,
+                rotate: degrees(-rotDeg)
+              });
+            }
           } else if (a.type === 'highlight') {
-            page.drawRectangle({ x: a.x * pW, y: pH - (a.y + a.h) * pH, width: a.w * pW, height: a.h * pH, color: rgb(c.r, c.g, c.b), opacity: a.opacity ?? 0.35 });
+            const bw = a.w * pW, bh = a.h * pH;
+            const cx = (a.x + a.w / 2) * pW, cy = pH - (a.y + a.h / 2) * pH;
+            const o = rotateLocal(cx, cy, -bw / 2, -bh / 2, rotDeg);
+            page.drawRectangle({ x: o.x, y: o.y, width: bw, height: bh, color: rgb(c.r, c.g, c.b), opacity: a.opacity ?? 0.35, rotate: degrees(-rotDeg) });
           } else if (a.type === 'circle') {
-            page.drawEllipse({ x: (a.x + a.w / 2) * pW, y: pH - (a.y + a.h / 2) * pH, xScale: Math.abs(a.w * pW) / 2, yScale: Math.abs(a.h * pH) / 2, borderColor: rgb(c.r, c.g, c.b), borderWidth: a.lineWidth || 2, opacity });
+            const rx = Math.abs(a.w * pW) / 2, ry = Math.abs(a.h * pH) / 2;
+            const cx = (a.x + a.w / 2) * pW, cy = pH - (a.y + a.h / 2) * pH;
+            if (Math.abs(rotDeg) < 0.01) {
+              page.drawEllipse({
+                x: cx, y: cy, xScale: rx, yScale: ry,
+                color: a.fill ? rgb(c.r, c.g, c.b) : undefined,
+                borderColor: rgb(c.r, c.g, c.b),
+                borderWidth: a.lineWidth || 2,
+                opacity: a.fill ? opacity * 0.25 : opacity,
+                borderOpacity: opacity
+              });
+            } else {
+              const segs = 48;
+              let prev = rotateLocal(cx, cy, rx, 0, rotDeg);
+              for (let s = 1; s <= segs; s++) {
+                const ang = (s / segs) * Math.PI * 2;
+                const pt = rotateLocal(cx, cy, Math.cos(ang) * rx, Math.sin(ang) * ry, rotDeg);
+                page.drawLine({ start: prev, end: pt, thickness: a.lineWidth || 2, color: rgb(c.r, c.g, c.b), opacity });
+                prev = pt;
+              }
+            }
           } else if (a.type === 'line' || a.type === 'arrow') {
-            const x1 = a.x1 * pW, y1 = pH - a.y1 * pH, x2 = a.x2 * pW, y2 = pH - a.y2 * pH;
+            let x1 = a.x1 * pW, y1 = pH - a.y1 * pH, x2 = a.x2 * pW, y2 = pH - a.y2 * pH;
+            if (Math.abs(rotDeg) >= 0.01) {
+              const cx = (x1 + x2) / 2, cy = (y1 + y2) / 2;
+              const p1 = rotateLocal(cx, cy, x1 - cx, y1 - cy, rotDeg);
+              const p2 = rotateLocal(cx, cy, x2 - cx, y2 - cy, rotDeg);
+              x1 = p1.x; y1 = p1.y; x2 = p2.x; y2 = p2.y;
+            }
             page.drawLine({ start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, thickness: a.lineWidth || 2, color: rgb(c.r, c.g, c.b), opacity });
             if (a.type === 'arrow') {
               const ang = Math.atan2(y2 - y1, x2 - x1);
@@ -1242,23 +1335,50 @@
               page.drawLine({ start: { x: x2, y: y2 }, end: { x: x2 - len * Math.cos(ang + 0.45), y: y2 - len * Math.sin(ang + 0.45) }, thickness: a.lineWidth || 2, color: rgb(c.r, c.g, c.b), opacity });
             }
           } else if (a.type === 'draw' && a.points?.length > 1) {
-            for (let i = 1; i < a.points.length; i++) {
-              page.drawLine({ start: { x: a.points[i - 1].x * pW, y: pH - a.points[i - 1].y * pH }, end: { x: a.points[i].x * pW, y: pH - a.points[i].y * pH }, thickness: a.lineWidth || 2.5, color: rgb(c.r, c.g, c.b), opacity });
+            const pts = a.points.map(p => ({ x: p.x * pW, y: pH - p.y * pH }));
+            if (Math.abs(rotDeg) >= 0.01) {
+              const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+              const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+              const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+              for (let i = 0; i < pts.length; i++) pts[i] = rotateLocal(cx, cy, pts[i].x - cx, pts[i].y - cy, rotDeg);
+            }
+            for (let i = 1; i < pts.length; i++) {
+              page.drawLine({ start: pts[i - 1], end: pts[i], thickness: a.lineWidth || 2.5, color: rgb(c.r, c.g, c.b), opacity });
             }
           } else if (a.type === 'text') {
-            const size = (a.fontSize || 18) * (pW / (a.refWidth || 600));
-            const font = await getFont(a.fontFamily || 'Helvetica', !!a.bold);
-            String(a.text || '').split('\n').forEach((ln, idx) => {
-              page.drawText(sanitizeWinAnsi(ln), { x: a.x * pW, y: pH - a.y * pH - size * (idx + 0.9), size, font, color: rgb(c.r, c.g, c.b), opacity });
+            const scaleRef = pW / (a.refWidth || 600);
+            const size = (a.fontSize || 18) * scaleRef;
+            const font = await getFont(a.fontFamily || 'Helvetica', !!a.bold, !!a.italic);
+            const pad = 4 * scaleRef;
+            const bw = (a.w || 0.36) * pW;
+            const lines = wrapPdfLines(a.text || '', font, size, bw - pad * 2);
+            const lineH = size * 1.28;
+            const bh = Math.max((a.h || 0) * pH, lines.length * lineH + pad * 2);
+            const cx = (a.x + (a.w || 0.36) / 2) * pW;
+            const cy = pH - a.y * pH - bh / 2;
+            const align = a.align || 'left';
+
+            lines.forEach((ln, idx) => {
+              if (!ln) return;
+              const lw = font.widthOfTextAtSize(ln, size);
+              let lx = -bw / 2 + pad;
+              if (align === 'center') lx = -lw / 2;
+              else if (align === 'right') lx = bw / 2 - lw - pad;
+              const ly = bh / 2 - pad - (idx + 0.85) * lineH;
+              const pt = rotateLocal(cx, cy, lx, ly, rotDeg);
+              page.drawText(ln, { x: pt.x, y: pt.y, size, font, color: rgb(c.r, c.g, c.b), opacity, rotate: degrees(-rotDeg) });
             });
           } else if (a.type === 'image' && a.dataUrl) {
             const blob = await (await fetch(a.dataUrl)).blob();
             const embedded = await embedImageBlobInPdf(pdfDoc, blob, { preserveTransparency: true });
-            page.drawImage(embedded, { x: a.x * pW, y: pH - (a.y + a.h) * pH, width: a.w * pW, height: a.h * pH, opacity });
+            const bw = a.w * pW, bh = a.h * pH;
+            const cx = (a.x + a.w / 2) * pW, cy = pH - (a.y + a.h / 2) * pH;
+            const o = rotateLocal(cx, cy, -bw / 2, -bh / 2, rotDeg);
+            page.drawImage(embedded, { x: o.x, y: o.y, width: bw, height: bh, opacity, rotate: degrees(-rotDeg) });
           }
         }
       } else {
-        const swap = rot === 90 || rot === 270;
+        const swap = pageRot === 90 || pageRot === 270;
         const dispW = swap ? pH : pW, dispH = swap ? pW : pH;
         const canvas = document.createElement('canvas');
         canvas.width = Math.round(dispW * 2); canvas.height = Math.round(dispH * 2);
@@ -1267,9 +1387,9 @@
         FCPro.visualEditor?.renderAnnotationsToCtx?.(ctx, list, dispW, dispH);
         const pngBlob = await new Promise(res => canvas.toBlob(res, 'image/png'));
         const embedded = await pdfDoc.embedPng(new Uint8Array(await pngBlob.arrayBuffer()));
-        if (rot === 90) page.drawImage(embedded, { x: pW, y: 0, width: pH, height: pW, rotate: degrees(90) });
-        else if (rot === 180) page.drawImage(embedded, { x: pW, y: pH, width: pW, height: pH, rotate: degrees(180) });
-        else if (rot === 270) page.drawImage(embedded, { x: 0, y: pH, width: pH, height: pW, rotate: degrees(270) });
+        if (pageRot === 90) page.drawImage(embedded, { x: pW, y: 0, width: pH, height: pW, rotate: degrees(90) });
+        else if (pageRot === 180) page.drawImage(embedded, { x: pW, y: pH, width: pW, height: pH, rotate: degrees(180) });
+        else if (pageRot === 270) page.drawImage(embedded, { x: 0, y: pH, width: pH, height: pW, rotate: degrees(270) });
       }
     }
     return new Blob([await pdfDoc.save({ useObjectStreams: true })], { type: 'application/pdf' });
