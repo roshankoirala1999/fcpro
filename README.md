@@ -65,24 +65,29 @@ Works smoothly on **GitHub Pages, any web host, or directly on your PC** (even b
 
 ## Project Structure
 
+Each of the 26 tools has its own dedicated HTML page at `/<tool-id>/index.html` (e.g., `/date-converter/`, `/financial-calc/`, `/watermark-pdf/`, `/crop-resize-pdf/`) for clean custom URLs, native browser Back/Forward navigation, and fast per-tool script loading. Run `node scripts/generate-pages.js` after editing `js/catalog.js` to regenerate all pages.
+
 ```text
 fcpro/
-├── index.html              # Semantic app shell, Settings menu, Developer modal & CDNs
+├── index.html                   # Fast multi-page home shell (Settings menu & Developer modal)
+├── <tool-id>/index.html         # 26 dedicated tool pages (/merge-pdf/, /date-converter/, /financial-calc/, ...)
+├── scripts/
+│   └── generate-pages.js        # Generates index.html + all 26 dedicated tool HTML pages
 ├── assets/
 │   └── FileCraft-Pro-Guide.pdf  # Comprehensive 6-page PDF User Manual (all 26 tools)
 ├── css/
-│   ├── tokens.css          # Vibrant HSL category color tokens & dark theme
-│   └── styles.css          # Responsive layout, layers, visual crop, calculators & modals
+│   ├── tokens.css               # Vibrant HSL category color tokens & dark theme
+│   └── styles.css               # Responsive layout, @view-transition, layers, crop & calculators
 ├── js/
-│   ├── utils.js            # Escaping, page ranges, downloads, ZIP, drop zones
-│   ├── catalog.js          # Registry & inline SVG icons for all 26 tools
-│   ├── pdf-engine.js       # Core pdf-lib & PDF.js algorithms (multi-layer watermark, surgical compress)
-│   ├── converters.js       # Image/ICO/BMP, Target-KB, DOCX/XLSX/MD/Data/ZIP
-│   ├── visual-editor.js    # Interactive layered canvas PDF editor & signature pad
-│   ├── ui-widgets.js       # Reusable Drop Zone, Progress & Download Center
-│   ├── tools-pdf.js        # PDF workspaces (live layers, multi-layer watermark, visual crop)
-│   ├── tools-convert.js    # Document, Image, Data & Archive workspaces
-│   ├── tools-utilities.js  # Nepali Date Converter (AD ↔ BS) & Financial Calculator (EMI/SIP/RD)
-│   └── app.js              # Router, Ctrl+K search, shortcuts, Settings & Developer modal
+│   ├── utils.js                 # Escaping, page ranges, downloads, ZIP, drop zones
+│   ├── catalog.js               # Single source of truth for all 26 tools & SVG icons
+│   ├── pdf-engine.js            # Core pdf-lib & PDF.js algorithms (multi-layer watermark, surgical compress)
+│   ├── converters.js            # Image/ICO/BMP, Target-KB, DOCX/XLSX/MD/Data/ZIP
+│   ├── visual-editor.js         # Interactive layered canvas PDF editor & signature pad
+│   ├── ui-widgets.js            # Reusable Drop Zone, Progress & Download Center
+│   ├── tools-pdf.js             # PDF workspaces (live layers, multi-layer watermark, visual crop)
+│   ├── tools-convert.js         # Document, Image, Data & Archive workspaces
+│   ├── tools-utilities.js       # Nepali Date Converter (AD ↔ BS) & Financial Calculator (EMI/SIP/RD)
+│   └── app.js                   # Multi-page URL helpers, IndexedDB file handoff, search & Settings
 └── README.md
 ```

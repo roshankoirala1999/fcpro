@@ -2,6 +2,8 @@
    FileCraft Pro — Minimalist Colorful Premium UI & Motion System
    ========================================================================== */
 
+@view-transition { navigation: auto; }
+
 *, *::before, *::after { box-sizing: border-box; }
 
 html {
@@ -503,7 +505,8 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .cat-tab[data-cat="edit"].active     { background: linear-gradient(135deg, var(--cat-edit), var(--cat-edit-2)); }
 .cat-tab[data-cat="to-pdf"].active   { background: linear-gradient(135deg, var(--cat-to-pdf), var(--cat-to-pdf-2)); }
 .cat-tab[data-cat="from-pdf"].active { background: linear-gradient(135deg, var(--cat-from-pdf), var(--cat-from-pdf-2)); }
-.cat-tab[data-cat="media"].active    { background: linear-gradient(135deg, var(--cat-media), var(--cat-media-2)); }
+.cat-tab[data-cat="media"].active     { background: linear-gradient(135deg, var(--cat-media), var(--cat-media-2)); }
+.cat-tab[data-cat="utilities"].active { background: linear-gradient(135deg, #0d9488, #06b6d4); }
 
 /* Tool Grid — Clean, Colorful, Minimal */
 .tool-section { margin-bottom: 36px; }

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   FileCraft Pro — App Shell, Scroll Choreography & Router
+   FileCraft Pro — Multi-Page App Shell, Clean URLs, File Handoff & Motion
    ========================================================================== */
 
 (function (global) {
@@ -14,6 +14,110 @@
   let activeCleanup = null;
   let revealObserver = null;
 
+  /* ---- Multi-Page URL Helpers (Netlify, GitHub Pages, Local HTTP & file://) ---- */
+  function getBasePath() {
+    return document.body?.dataset?.base || './';
+  }
+
+  function getPageToolId() {
+    return document.body?.dataset?.tool || '';
+  }
+
+  function homeUrl() {
+    const base = getBasePath();
+    if (global.location.protocol === 'file:') {
+      return base === '../' ? '../index.html' : './index.html';
+    }
+    return base;
+  }
+
+  function toolUrl(id) {
+    const base = getBasePath();
+    const prefix = base === '../' ? '../' : '';
+    if (global.location.protocol === 'file:') {
+      return `${prefix}${id}/index.html`;
+    }
+    return `${prefix}${id}/`;
+  }
+
+  /* ---- IndexedDB File Handoff Across Dedicated Tool HTML Pages ---- */
+  const HANDOFF_DB = 'fcpro_handoff_db';
+  const HANDOFF_STORE = 'handoff';
+
+  function openHandoffDb() {
+    return new Promise((resolve, reject) => {
+      if (!global.indexedDB) return reject(new Error('IndexedDB unavailable'));
+      const req = global.indexedDB.open(HANDOFF_DB, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(HANDOFF_STORE)) {
+          db.createObjectStore(HANDOFF_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async function stashHandoffFiles(toolId, files) {
+    if (!files?.length) return false;
+    try {
+      const db = await openHandoffDb();
+      const payload = {
+        toolId,
+        ts: Date.now(),
+        files: Array.from(files).map(f => ({
+          name: f.name || 'file',
+          type: f.type || 'application/octet-stream',
+          lastModified: f.lastModified || Date.now(),
+          blob: f
+        }))
+      };
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(HANDOFF_STORE, 'readwrite');
+        tx.objectStore(HANDOFF_STORE).put(payload, 'pending');
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      db.close();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function consumeHandoffFiles(expectedToolId) {
+    try {
+      const db = await openHandoffDb();
+      const payload = await new Promise((resolve, reject) => {
+        const tx = db.transaction(HANDOFF_STORE, 'readonly');
+        const req = tx.objectStore(HANDOFF_STORE).get('pending');
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => reject(req.error);
+      });
+
+      if (!payload || payload.toolId !== expectedToolId || (Date.now() - payload.ts) > 120000) {
+        db.close();
+        return [];
+      }
+
+      await new Promise((resolve) => {
+        const tx = db.transaction(HANDOFF_STORE, 'readwrite');
+        tx.objectStore(HANDOFF_STORE).delete('pending');
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      });
+      db.close();
+
+      return (payload.files || []).map(item =>
+        new File([item.blob], item.name, { type: item.type, lastModified: item.lastModified })
+      );
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /* ---- Theme, Motion & Settings ---- */
   function applyTheme(theme) {
     document.documentElement.setAttribute('data-theme', theme);
     try { localStorage.setItem('fcpro_theme', theme); } catch (_) {}
@@ -54,7 +158,7 @@
     document.getElementById('developer-modal')?.classList.add('hidden');
   }
 
-  /* Smooth Scroll Progress Ribbon + Header Depth + Staggered Scroll Reveals */
+  /* ---- Scroll Progress Ribbon & Staggered Reveals ---- */
   function setupScrollMotion() {
     const bar = document.getElementById('scroll-progress-bar');
     const header = document.querySelector('.app-header');
@@ -97,26 +201,42 @@
     els.forEach(el => revealObserver.observe(el));
   }
 
+  /* ---- Navigation ---- */
+  async function navigateToTool(toolId, files = []) {
+    if (!getToolById(toolId)) return goHome();
+    if (files?.length) {
+      await stashHandoffFiles(toolId, files);
+    }
+    global.location.href = toolUrl(toolId);
+  }
+
+  function goHome() {
+    if (typeof activeCleanup === 'function') { try { activeCleanup(); } catch (_) {} activeCleanup = null; }
+    revokeAllUrls();
+    global.location.href = homeUrl();
+  }
+
   function routeSmartFiles(files) {
     if (!files?.length) return;
     if (files.length > 1) {
       const types = files.map(detectFileType);
-      if (types.every(isImageType)) return openTool('images-to-pdf', files);
-      if (types.every(t => t === 'pdf' || isImageType(t))) return openTool('merge-pdf', files);
-      return openTool('zip-utility', files);
+      if (types.every(isImageType)) return navigateToTool('images-to-pdf', files);
+      if (types.every(t => t === 'pdf' || isImageType(t))) return navigateToTool('merge-pdf', files);
+      return navigateToTool('zip-utility', files);
     }
     const t = detectFileType(files[0]);
-    if (t === 'pdf') return openTool('organize-pdf', files);
-    if (isImageType(t)) return openTool('image-converter', files);
-    if (t === 'docx') return openTool('docx-to-pdf', files);
-    if (t === 'xlsx') return openTool('excel-to-pdf', files);
-    if (t === 'csv' || t === 'json') return openTool('data-converter', files);
-    if (t === 'md' || t === 'html') return openTool('markdown-converter', files);
-    if (t === 'zip') return openTool('zip-utility', files);
-    if (t === 'text') return openTool('text-to-pdf', files);
-    return openTool('zip-utility', files);
+    if (t === 'pdf') return navigateToTool('organize-pdf', files);
+    if (isImageType(t)) return navigateToTool('image-converter', files);
+    if (t === 'docx') return navigateToTool('docx-to-pdf', files);
+    if (t === 'xlsx') return navigateToTool('excel-to-pdf', files);
+    if (t === 'csv' || t === 'json') return navigateToTool('data-converter', files);
+    if (t === 'md' || t === 'html') return navigateToTool('markdown-converter', files);
+    if (t === 'zip') return navigateToTool('zip-utility', files);
+    if (t === 'text') return navigateToTool('text-to-pdf', files);
+    return navigateToTool('zip-utility', files);
   }
 
+  /* ---- Home Directory ---- */
   function renderCategoryTabs() {
     const wrap = document.getElementById('category-tabs');
     if (!wrap) return;
@@ -159,7 +279,7 @@
           </div>
           <div class="tools-grid">
             ${catTools.map((t, idx) => `
-              <button type="button" class="tool-card cat-${t.category} reveal-el" style="--stagger:${idx % 4};" data-tool-id="${t.id}">
+              <a class="tool-card cat-${t.category} reveal-el" style="--stagger:${idx % 4};" href="${toolUrl(t.id)}" data-tool-id="${t.id}">
                 <div class="tool-card-top">
                   <div class="tool-icon">${ICONS[t.icon] || ICONS.organize}</div>
                   ${t.badge ? `<span class="tool-badge">${escapeHtml(t.badge)}</span>` : ''}
@@ -167,7 +287,7 @@
                 <div class="tool-title">${escapeHtml(t.title)}</div>
                 <div class="tool-desc">${escapeHtml(t.desc)}</div>
                 <div class="tool-formats">${t.formats.map(f => `<span class="fmt-chip">${escapeHtml(f)}</span>`).join('')}</div>
-              </button>
+              </a>
             `).join('')}
           </div>
         </section>
@@ -178,90 +298,80 @@
       ? htmlParts.join('')
       : `<div style="text-align:center;padding:56px 20px;color:var(--text-tertiary);">No tools found for "${escapeHtml(filterText)}"</div>`;
 
-    container.querySelectorAll('[data-tool-id]').forEach(card => card.addEventListener('click', () => openTool(card.dataset.toolId)));
     observeReveals(container);
   }
 
-  function openTool(toolId, initialFiles = []) {
+  /* ---- Dedicated Tool Page Mount ---- */
+  function mountDedicatedTool(toolId, initialFiles = []) {
     const tool = getToolById(toolId);
-    if (!tool) return goHome();
+    if (!tool) return;
 
-    if (typeof activeCleanup === 'function') { try { activeCleanup(); } catch (_) {} activeCleanup = null; }
     activeToolId = toolId;
 
-    document.getElementById('home-view').classList.add('hidden');
     const wsView = document.getElementById('workspace-view');
-    wsView.className = `workspace-view container cat-${tool.category} view-animate`;
-    wsView.classList.remove('hidden');
+    if (wsView) {
+      wsView.className = `workspace-view container cat-${tool.category} view-animate`;
+      wsView.classList.remove('hidden');
+    }
 
-    document.getElementById('ws-icon').innerHTML = ICONS[tool.icon] || ICONS.organize;
-    document.getElementById('ws-title').textContent = tool.title;
-    document.getElementById('ws-subtitle').textContent = tool.desc;
+    const iconEl = document.getElementById('ws-icon');
+    if (iconEl) iconEl.innerHTML = ICONS[tool.icon] || ICONS.organize;
+    const titleEl = document.getElementById('ws-title');
+    if (titleEl) titleEl.textContent = tool.title;
+    const subEl = document.getElementById('ws-subtitle');
+    if (subEl) subEl.textContent = tool.desc;
     document.title = `${tool.title} — FileCraft Pro`;
 
     const badgeEl = document.getElementById('ws-cat-badge');
-    if (badgeEl) { badgeEl.textContent = getCategory(tool.category).label; badgeEl.className = 'tool-badge'; }
+    if (badgeEl) {
+      badgeEl.textContent = getCategory(tool.category).label;
+      badgeEl.className = 'tool-badge';
+    }
 
     const mount = document.getElementById('ws-mount');
+    if (!mount) return;
     mount.innerHTML = '';
 
-    const registry = { ...FCPro.pdfTools, ...FCPro.convertTools, ...(FCPro.utilityTools || {}) };
+    const registry = { ...(FCPro.pdfTools || {}), ...(FCPro.convertTools || {}), ...(FCPro.utilityTools || {}) };
     const mounter = registry[toolId];
     if (mounter) {
       const cleanup = mounter(mount, {
         initialFiles,
         onChainTool: (nextId, fileObj) => {
-          showToast(`Opened in ${getToolById(nextId)?.title || nextId}`, 'info', 2000);
-          openTool(nextId, [fileObj]);
+          showToast(`Opening in ${getToolById(nextId)?.title || nextId}…`, 'info', 1600);
+          navigateToTool(nextId, [fileObj]);
         }
       });
       if (typeof cleanup === 'function') activeCleanup = cleanup;
     }
-
-    if (global.location.hash !== `#${toolId}`) history.replaceState(null, '', `#${toolId}`);
-    global.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
-  function goHome() {
-    if (typeof activeCleanup === 'function') { try { activeCleanup(); } catch (_) {} activeCleanup = null; }
-    activeToolId = null;
-    revokeAllUrls();
-    document.getElementById('workspace-view').classList.add('hidden');
-    const home = document.getElementById('home-view');
-    home.classList.remove('hidden');
-    home.classList.remove('view-animate');
-    void home.offsetWidth;
-    home.classList.add('view-animate');
-    document.title = 'FileCraft Pro';
-    history.replaceState(null, '', global.location.pathname + global.location.search);
-    global.scrollTo({ top: 0, behavior: 'smooth' });
-    observeReveals(document.getElementById('tools-directory'));
-  }
-
+  /* ---- Global Search ---- */
   function setupSearch() {
     const input = document.getElementById('global-search');
     const dd = document.getElementById('search-dropdown');
     if (!input || !dd) return;
 
+    const isHome = !getPageToolId();
+
     const renderDropdown = () => {
       const q = input.value.trim().toLowerCase();
       if (!q) {
         dd.classList.add('hidden');
-        if (!activeToolId) renderToolDirectory('');
+        if (isHome) renderToolDirectory('');
         return;
       }
       const matches = TOOLS.filter(t => `${t.title} ${t.desc} ${t.keywords} ${t.formats.join(' ')}`.toLowerCase().includes(q)).slice(0, 8);
-      if (!activeToolId) renderToolDirectory(q);
+      if (isHome) renderToolDirectory(q);
       dd.innerHTML = matches.length ? matches.map(t => `
-        <button type="button" class="search-item" data-pick="${t.id}">
+        <a class="search-item" href="${toolUrl(t.id)}" data-pick="${t.id}">
           <span class="search-item-icon" style="background:${getCategory(t.category).grad};">${ICONS[t.icon]}</span>
           <span class="search-item-meta">
             <div class="search-item-name">${escapeHtml(t.title)}</div>
             <div class="search-item-desc">${escapeHtml(t.desc)}</div>
           </span>
-        </button>
+        </a>
       `).join('') : `<div style="padding:12px;font-size:0.84rem;color:var(--text-tertiary);">No matches</div>`;
-      dd.querySelectorAll('[data-pick]').forEach(btn => btn.addEventListener('click', () => { dd.classList.add('hidden'); input.value = ''; openTool(btn.dataset.pick); }));
       dd.classList.remove('hidden');
     };
 
@@ -270,6 +380,7 @@
     document.addEventListener('click', e => { if (!e.target.closest('.header-search-wrap')) dd.classList.add('hidden'); });
   }
 
+  /* ---- Keyboard Shortcuts ---- */
   function setupShortcuts() {
     document.addEventListener('keydown', (e) => {
       const tag = e.target.tagName;
@@ -280,7 +391,7 @@
         document.getElementById('search-dropdown')?.classList.add('hidden');
         closeSettings();
         closeDeveloperModal();
-        FCPro.ui.closePreviewModal();
+        if (FCPro.ui?.closePreviewModal) FCPro.ui.closePreviewModal();
         return;
       }
 
@@ -295,6 +406,7 @@
     });
   }
 
+  /* ---- Settings Menu & Developer Modal ---- */
   function setupSettingsMenu() {
     const btn = document.getElementById('settings-btn');
     const pop = document.getElementById('settings-popover');
@@ -331,7 +443,8 @@
     });
   }
 
-  function init() {
+  /* ---- Bootstrap ---- */
+  async function init() {
     let savedTheme = 'light';
     let savedReduce = false;
     try {
@@ -342,34 +455,42 @@
     applyReduceMotion(savedReduce);
     setupSettingsMenu();
 
+    // Ensure home links work cleanly under file:// too
+    const brandHome = document.getElementById('brand-home');
+    if (brandHome && brandHome.tagName === 'A') brandHome.setAttribute('href', homeUrl());
+    const wsBack = document.getElementById('ws-back-btn');
+    if (wsBack && wsBack.tagName === 'A') wsBack.setAttribute('href', homeUrl());
+
     const pdfjsLib = global['pdfjs-dist/build/pdf'];
     if (pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 
-    document.getElementById('brand-home')?.addEventListener('click', goHome);
-    document.getElementById('ws-back-btn')?.addEventListener('click', goHome);
-    document.getElementById('preview-modal-close')?.addEventListener('click', FCPro.ui.closePreviewModal);
-    document.getElementById('preview-modal')?.addEventListener('click', e => { if (e.target.id === 'preview-modal') FCPro.ui.closePreviewModal(); });
-
-    bindDropZone(document.getElementById('home-quick-drop'), document.getElementById('home-quick-input'), routeSmartFiles);
+    document.getElementById('preview-modal-close')?.addEventListener('click', () => FCPro.ui?.closePreviewModal());
+    document.getElementById('preview-modal')?.addEventListener('click', e => {
+      if (e.target.id === 'preview-modal') FCPro.ui?.closePreviewModal();
+    });
 
     setupScrollMotion();
-    renderCategoryTabs();
-    renderToolDirectory();
     setupSearch();
     setupShortcuts();
 
-    const syncFromHash = () => {
+    const pageTool = getPageToolId();
+    if (pageTool && getToolById(pageTool)) {
+      const handoffFiles = await consumeHandoffFiles(pageTool);
+      mountDedicatedTool(pageTool, handoffFiles);
+    } else {
+      // Redirect legacy /#<tool-id> links smoothly to dedicated /<tool-id>/ page
       const hashTool = (global.location.hash || '').replace(/^#/, '');
       if (hashTool && getToolById(hashTool)) {
-        if (activeToolId !== hashTool) openTool(hashTool);
-      } else if (activeToolId) {
-        goHome();
+        global.location.replace(toolUrl(hashTool));
+        return;
       }
-    };
-    global.addEventListener('hashchange', syncFromHash);
-    syncFromHash();
+
+      bindDropZone(document.getElementById('home-quick-drop'), document.getElementById('home-quick-input'), routeSmartFiles);
+      renderCategoryTabs();
+      renderToolDirectory();
+    }
   }
 
-  FCPro.app = { openTool, goHome, routeSmartFiles };
+  FCPro.app = { openTool: navigateToTool, goHome, routeSmartFiles, toolUrl, homeUrl };
   document.addEventListener('DOMContentLoaded', init);
 })(window);
