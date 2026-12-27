@@ -55,7 +55,7 @@ Works smoothly on **GitHub Pages, any web host, or directly on your PC** (even b
 ---
 
 ## Settings, Download Center & Ergonomics
-- **Settings Menu (Top-Right)** — Unified gear menu housing **Day / Night Mode**, **User Manual (PDF)** download, **Animations** toggle, and the **Developer** contact card (`Roshan Koirala`).
+- **Settings Menu (Top-Right)** — Unified gear menu housing **Day / Night Mode**, **User Manual (PDF)** download, **Animations** toggle, **Privacy Policy & Disclaimer**, **Suggestion** (sends your message directly to WhatsApp), and the **Developer** card (`Roshan Koirala` · WhatsApp `@roshankoirala`).
 - **Live Rename & Batch ZIP** — Customize output prefix/suffix/filename dynamically or download multi-file batches as a ZIP.
 - **Built-in Preview Modal** — Inspect multi-page PDFs, images, and text before saving.
 - **Workflow Chaining** — Send any finished PDF/image straight into another tool without re-uploading.

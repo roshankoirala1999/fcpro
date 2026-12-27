@@ -158,6 +158,43 @@
     document.getElementById('developer-modal')?.classList.add('hidden');
   }
 
+  function openPrivacyModal() {
+    closeSettings();
+    document.getElementById('privacy-modal')?.classList.remove('hidden');
+  }
+
+  function closePrivacyModal() {
+    document.getElementById('privacy-modal')?.classList.add('hidden');
+  }
+
+  function openSuggestionModal() {
+    closeSettings();
+    const modal = document.getElementById('suggestion-modal');
+    if (modal) {
+      modal.classList.remove('hidden');
+      setTimeout(() => document.getElementById('suggestion-input')?.focus(), 60);
+    }
+  }
+
+  function closeSuggestionModal() {
+    document.getElementById('suggestion-modal')?.classList.add('hidden');
+  }
+
+  function sendSuggestionToWhatsApp() {
+    const input = document.getElementById('suggestion-input');
+    const msg = (input?.value || '').trim();
+    if (!msg) {
+      showToast('Please write your suggestion first.', 'warning', 2200);
+      input?.focus();
+      return;
+    }
+    const url = `https://wa.me/roshankoirala?text=${encodeURIComponent(msg)}`;
+    const win = global.open(url, '_blank', 'noopener,noreferrer');
+    if (!win) global.location.href = url;
+    if (input) input.value = '';
+    closeSuggestionModal();
+  }
+
   /* ---- Scroll Progress Ribbon & Staggered Reveals ---- */
   function setupScrollMotion() {
     const bar = document.getElementById('scroll-progress-bar');
@@ -391,6 +428,8 @@
         document.getElementById('search-dropdown')?.classList.add('hidden');
         closeSettings();
         closeDeveloperModal();
+        closePrivacyModal();
+        closeSuggestionModal();
         if (FCPro.ui?.closePreviewModal) FCPro.ui.closePreviewModal();
         return;
       }
@@ -406,7 +445,7 @@
     });
   }
 
-  /* ---- Settings Menu & Developer Modal ---- */
+  /* ---- Settings Menu, Privacy, Suggestion & Developer Modals ---- */
   function setupSettingsMenu() {
     const btn = document.getElementById('settings-btn');
     const pop = document.getElementById('settings-popover');
@@ -434,6 +473,25 @@
 
     document.getElementById('settings-guide-link')?.addEventListener('click', () => {
       setTimeout(closeSettings, 120);
+    });
+
+    document.getElementById('open-privacy-btn')?.addEventListener('click', openPrivacyModal);
+    document.getElementById('privacy-modal-close')?.addEventListener('click', closePrivacyModal);
+    document.getElementById('privacy-modal')?.addEventListener('click', (e) => {
+      if (e.target.id === 'privacy-modal') closePrivacyModal();
+    });
+
+    document.getElementById('open-suggestion-btn')?.addEventListener('click', openSuggestionModal);
+    document.getElementById('suggestion-modal-close')?.addEventListener('click', closeSuggestionModal);
+    document.getElementById('suggestion-modal')?.addEventListener('click', (e) => {
+      if (e.target.id === 'suggestion-modal') closeSuggestionModal();
+    });
+    document.getElementById('suggestion-send-btn')?.addEventListener('click', sendSuggestionToWhatsApp);
+    document.getElementById('suggestion-input')?.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        sendSuggestionToWhatsApp();
+      }
     });
 
     document.getElementById('open-developer-btn')?.addEventListener('click', openDeveloperModal);
