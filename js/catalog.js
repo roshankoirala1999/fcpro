@@ -31,16 +31,19 @@
     imgCompress: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg>',
     dataConvert: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3"/></svg>',
     archive: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg>',
-    md: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 15V9l2.5 3L11 9v6"/><path d="m15 12 2 3 2-3"/><path d="M17 9v6"/></svg>'
+    md: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 15V9l2.5 3L11 9v6"/><path d="m15 12 2 3 2-3"/><path d="M17 9v6"/></svg>',
+    calendar: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><path d="M8 14h.01"/><path d="M12 14h.01"/><path d="M16 14h.01"/><path d="M8 18h.01"/><path d="M12 18h.01"/></svg>',
+    calculator: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect width="16" height="20" x="4" y="2" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="8" y1="11" x2="8.01" y2="11"/><line x1="12" y1="11" x2="12.01" y2="11"/><line x1="16" y1="11" x2="16.01" y2="11"/><line x1="8" y1="15" x2="8.01" y2="15"/><line x1="12" y1="15" x2="12.01" y2="15"/><line x1="16" y1="15" x2="16.01" y2="18"/><line x1="8" y1="19" x2="12" y2="19"/></svg>'
   };
 
   const CATEGORIES = [
-    { id: 'organize', label: 'Organize', color: '#ff4757', grad: 'linear-gradient(135deg,#ff4757,#ff7f50)' },
-    { id: 'optimize', label: 'Optimize', color: '#059669', grad: 'linear-gradient(135deg,#059669,#14b8a6)' },
-    { id: 'edit',     label: 'Edit & Sign', color: '#2563eb', grad: 'linear-gradient(135deg,#2563eb,#0ea5e9)' },
-    { id: 'to-pdf',   label: 'To PDF', color: '#f59e0b', grad: 'linear-gradient(135deg,#f59e0b,#f97316)' },
-    { id: 'from-pdf', label: 'From PDF', color: '#4f46e5', grad: 'linear-gradient(135deg,#4f46e5,#06b6d4)' },
-    { id: 'media',    label: 'Media & Data', color: '#e11d48', grad: 'linear-gradient(135deg,#e11d48,#ec4899)' }
+    { id: 'organize',  label: 'Organize',    color: '#ff4757', grad: 'linear-gradient(135deg,#ff4757,#ff7f50)' },
+    { id: 'optimize',  label: 'Optimize',    color: '#059669', grad: 'linear-gradient(135deg,#059669,#14b8a6)' },
+    { id: 'edit',      label: 'Edit & Sign', color: '#2563eb', grad: 'linear-gradient(135deg,#2563eb,#0ea5e9)' },
+    { id: 'to-pdf',    label: 'To PDF',      color: '#f59e0b', grad: 'linear-gradient(135deg,#f59e0b,#f97316)' },
+    { id: 'from-pdf',  label: 'From PDF',    color: '#4f46e5', grad: 'linear-gradient(135deg,#4f46e5,#06b6d4)' },
+    { id: 'media',     label: 'Media & Data',color: '#e11d48', grad: 'linear-gradient(135deg,#e11d48,#ec4899)' },
+    { id: 'utilities', label: 'Utilities',   color: '#0d9488', grad: 'linear-gradient(135deg,#0d9488,#06b6d4)' }
   ];
 
   const TOOLS = [
@@ -52,11 +55,11 @@
     { id: 'compress-pdf', title: 'Compress PDF', category: 'optimize', icon: 'compress', badge: 'Max Quality', desc: 'Vector-safe smart shrink', accept: '.pdf', multiple: false, formats: ['PDF'], keywords: 'reduce shrink optimize size lossless kb' },
     { id: 'flatten-pdf', title: 'Repair & Flatten', category: 'optimize', icon: 'flatten', desc: 'Rebuild streams or lock pages', accept: '.pdf', multiple: false, formats: ['PDF'], keywords: 'fix repair lock forms' },
 
-    { id: 'edit-pdf', title: 'Edit PDF', category: 'edit', icon: 'edit', badge: 'Studio', desc: 'Text, draw, highlight, redact, stamps', accept: '.pdf', multiple: false, formats: ['PDF'], keywords: 'annotate markup redact stamp' },
+    { id: 'edit-pdf', title: 'Edit PDF', category: 'edit', icon: 'edit', badge: 'Layers', desc: 'Live text layers, draw, highlight, redact', accept: '.pdf', multiple: false, formats: ['PDF'], keywords: 'annotate markup redact layers text box' },
     { id: 'sign-pdf', title: 'Sign PDF', category: 'edit', icon: 'sign', badge: 'Pro', desc: 'Draw, type, or upload signature', accept: '.pdf', multiple: false, formats: ['PDF'], keywords: 'signature esign autograph' },
-    { id: 'watermark-pdf', title: 'Watermark', category: 'edit', icon: 'watermark', desc: 'Text or logo overlay', accept: '.pdf', multiple: false, formats: ['PDF'], keywords: 'brand confidential draft tile' },
+    { id: 'watermark-pdf', title: 'Watermark', category: 'edit', icon: 'watermark', badge: 'Live', desc: 'Multi-layer live text & logo', accept: '.pdf', multiple: false, formats: ['PDF'], keywords: 'brand confidential draft tile layers' },
     { id: 'page-numbers', title: 'Page Numbers', category: 'edit', icon: 'numbers', desc: 'Custom headers & footers', accept: '.pdf', multiple: false, formats: ['PDF'], keywords: 'pagination numbering' },
-    { id: 'crop-resize-pdf', title: 'Crop & Resize', category: 'edit', icon: 'crop', desc: 'Trim margins or A4 / Letter', accept: '.pdf', multiple: false, formats: ['PDF'], keywords: 'trim scale paper' },
+    { id: 'crop-resize-pdf', title: 'Crop & Resize', category: 'edit', icon: 'crop', badge: 'Visual', desc: 'Live visual crop & page range', accept: '.pdf', multiple: false, formats: ['PDF'], keywords: 'trim scale paper margins pages' },
     { id: 'metadata-pdf', title: 'Metadata', category: 'edit', icon: 'meta', desc: 'Edit or strip properties', accept: '.pdf', multiple: false, formats: ['PDF'], keywords: 'properties privacy clean' },
 
     { id: 'images-to-pdf', title: 'Images to PDF', category: 'to-pdf', icon: 'imageToPdf', badge: 'Popular', desc: 'Photos & scans to PDF', accept: '.jpg,.jpeg,.png,.webp,.gif,.bmp,.svg,.ico', multiple: true, formats: ['JPG', 'PNG', 'WEBP'], keywords: 'photo scan album' },
@@ -72,7 +75,10 @@
     { id: 'image-compressor', title: 'Image Compressor', category: 'media', icon: 'imgCompress', badge: 'Target KB', desc: 'Auto-best & before/after slider', accept: '.jpg,.jpeg,.png,.webp,.bmp', multiple: false, formats: ['AUTO', 'WEBP', 'JPG'], keywords: 'shrink passport kb optimize' },
     { id: 'data-converter', title: 'Data Converter', category: 'media', icon: 'dataConvert', desc: 'CSV, JSON, XLSX, HTML, MD', accept: '.csv,.tsv,.json,.xlsx,.xls,.ods', multiple: false, formats: ['CSV', 'JSON', 'XLSX'], keywords: 'excel spreadsheet table' },
     { id: 'markdown-converter', title: 'MD ↔ HTML', category: 'media', icon: 'md', desc: 'Markdown, HTML & text', accept: '.md,.markdown,.html,.htm,.txt', multiple: false, formats: ['MD', 'HTML', 'TXT'], keywords: 'markdown html preview' },
-    { id: 'zip-utility', title: 'ZIP Archive', category: 'media', icon: 'archive', desc: 'Bundle or extract ZIP files', accept: '*/*', multiple: true, formats: ['ZIP'], keywords: 'compress unzip extract' }
+    { id: 'zip-utility', title: 'ZIP Archive', category: 'media', icon: 'archive', desc: 'Bundle or extract ZIP files', accept: '*/*', multiple: true, formats: ['ZIP'], keywords: 'compress unzip extract' },
+
+    { id: 'date-converter', title: 'Date Converter', category: 'utilities', icon: 'calendar', badge: 'AD ↔ BS', desc: 'Nepali BS ↔ AD & days count', accept: '', multiple: false, formats: ['AD', 'BS', 'DAYS'], keywords: 'nepali date converter bikram sambat ad bs age days passed' },
+    { id: 'financial-calc', title: 'Financial Calculator', category: 'utilities', icon: 'calculator', badge: 'EMI · SIP', desc: 'EMI, SIP, RD & PDF breakdown', accept: '', multiple: false, formats: ['EMI', 'SIP', 'RD', 'PDF'], keywords: 'loan interest emi sip rd calculator finance breakdown npr' }
   ];
 
   function getToolById(id) { return TOOLS.find(t => t.id === id) || null; }

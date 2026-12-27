@@ -718,52 +718,108 @@
 
   async function addWatermark(file, options = {}, onProgress) {
     const { PDFDocument, StandardFonts, rgb, degrees } = getPdfLib();
-    const { kind = 'text', text = 'CONFIDENTIAL', imageFile = null, fontSize = 48, opacity = 0.25, color = '#ef4444', rotation = -45, layout = 'center', pageRange = 'all', imageScale = 0.35 } = options;
+    const layers = Array.isArray(options.layers) ? options.layers : [options];
+    const activeLayers = layers.filter(l => l && l.visible !== false);
+    if (!activeLayers.length) throw new Error('Add at least one visible watermark layer.');
+
     const pdfDoc = await PDFDocument.load(new Uint8Array(await file.arrayBuffer()), { ignoreEncryption: true });
     const pages = pdfDoc.getPages();
-    const targets = new Set(parsePageRanges(pageRange, pages.length));
-    const c = hexToRgb01(color);
-    const font = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
-    const embeddedImg = (kind === 'image' && imageFile) ? await embedImageBlobInPdf(pdfDoc, imageFile, { preserveTransparency: true }) : null;
+
+    const fontCache = {};
+    const getFont = async (family = 'Helvetica', bold = true) => {
+      const key = `${family}_${bold ? 'B' : 'R'}`;
+      if (fontCache[key]) return fontCache[key];
+      let std = StandardFonts.HelveticaBold;
+      if (family === 'TimesRoman') std = bold ? StandardFonts.TimesRomanBold : StandardFonts.TimesRoman;
+      else if (family === 'Courier') std = bold ? StandardFonts.CourierBold : StandardFonts.Courier;
+      else std = bold ? StandardFonts.HelveticaBold : StandardFonts.Helvetica;
+      fontCache[key] = await pdfDoc.embedFont(std);
+      return fontCache[key];
+    };
+
+    // Pre-embed images & resolve page targets for every active layer
+    const prepared = [];
+    for (const layer of activeLayers) {
+      const targets = new Set(parsePageRanges(layer.pageRange || 'all', pages.length));
+      let embeddedImg = null;
+      if (layer.kind === 'image') {
+        if (layer.imageFile) {
+          embeddedImg = await embedImageBlobInPdf(pdfDoc, layer.imageFile, { preserveTransparency: true });
+        } else if (layer.imageDataUrl) {
+          const blob = await (await fetch(layer.imageDataUrl)).blob();
+          embeddedImg = await embedImageBlobInPdf(pdfDoc, blob, { preserveTransparency: true });
+        }
+      }
+      const font = layer.kind === 'text' ? await getFont(layer.fontFamily || 'Helvetica', layer.bold !== false) : null;
+      prepared.push({ layer, targets, embeddedImg, font });
+    }
 
     for (let i = 0; i < pages.length; i++) {
-      if (!targets.has(i)) continue;
       if (onProgress) onProgress(i + 1, pages.length, `Page ${i + 1}/${pages.length}…`);
       if (i % 5 === 0) await yieldToUI();
       const page = pages[i];
       const { width, height } = page.getSize();
 
-      if (kind === 'image' && embeddedImg) {
-        const iw = width * Math.max(0.05, Math.min(1, imageScale));
-        const ih = iw * (embeddedImg.height / embeddedImg.width);
-        if (layout === 'tile') {
-          for (let x = 20; x < width; x += iw * 1.45) {
-            for (let y = 20; y < height; y += ih * 1.55) {
-              page.drawImage(embeddedImg, { x, y, width: iw, height: ih, opacity, rotate: degrees(rotation) });
+      for (const { layer, targets, embeddedImg, font } of prepared) {
+        if (!targets.has(i)) continue;
+        const opacity = layer.opacity ?? 0.25;
+        const rotation = layer.rotation ?? -45;
+        const layout = layer.layout || 'center';
+
+        if (layer.kind === 'image' && embeddedImg) {
+          const iw = width * Math.max(0.05, Math.min(1, layer.imageScale ?? 0.35));
+          const ih = iw * (embeddedImg.height / embeddedImg.width);
+          if (layout === 'tile') {
+            for (let x = 20; x < width; x += iw * 1.45) {
+              for (let y = 20; y < height; y += ih * 1.55) {
+                page.drawImage(embeddedImg, { x, y, width: iw, height: ih, opacity, rotate: degrees(rotation) });
+              }
             }
+          } else if (layout === 'custom') {
+            const cx = (layer.posX ?? 0.5) * width;
+            const cy = height - (layer.posY ?? 0.5) * height;
+            const rad = (rotation * Math.PI) / 180;
+            const x = cx - (iw / 2) * Math.cos(rad) + (ih / 2) * Math.sin(rad);
+            const y = cy - (iw / 2) * Math.sin(rad) - (ih / 2) * Math.cos(rad);
+            page.drawImage(embeddedImg, { x, y, width: iw, height: ih, opacity, rotate: degrees(rotation) });
+          } else if (layout === 'center') {
+            const rad = (rotation * Math.PI) / 180;
+            const x = width / 2 - (iw / 2) * Math.cos(rad) + (ih / 2) * Math.sin(rad);
+            const y = height / 2 - (iw / 2) * Math.sin(rad) - (ih / 2) * Math.cos(rad);
+            page.drawImage(embeddedImg, { x, y, width: iw, height: ih, opacity, rotate: degrees(rotation) });
+          } else {
+            const pos = computeAnchor(layout, width, height, iw, ih, 32);
+            page.drawImage(embeddedImg, { x: pos.x, y: pos.y, width: iw, height: ih, opacity, rotate: degrees(rotation) });
           }
-        } else {
-          const pos = computeAnchor(layout, width, height, iw, ih, 32);
-          page.drawImage(embeddedImg, { x: pos.x, y: pos.y, width: iw, height: ih, opacity, rotate: degrees(rotation) });
-        }
-      } else {
-        const txt = text || 'WATERMARK';
-        const tw = font.widthOfTextAtSize(txt, fontSize);
-        const th = font.heightAtSize(fontSize);
-        if (layout === 'tile') {
-          for (let x = -40; x < width + 80; x += Math.max(160, tw + 80)) {
-            for (let y = -40; y < height + 80; y += Math.max(120, th + 100)) {
-              page.drawText(txt, { x, y, size: fontSize, font, color: rgb(c.r, c.g, c.b), opacity, rotate: degrees(rotation) });
+        } else if (layer.kind !== 'image') {
+          const txt = sanitizeWinAnsi(layer.text || '');
+          if (!txt) continue;
+          const fontSize = layer.fontSize || 48;
+          const c = hexToRgb01(layer.color || '#ef4444');
+          const tw = font.widthOfTextAtSize(txt, fontSize);
+          const th = font.heightAtSize(fontSize);
+          if (layout === 'tile') {
+            for (let x = -40; x < width + 80; x += Math.max(160, tw + 80)) {
+              for (let y = -40; y < height + 80; y += Math.max(120, th + 100)) {
+                page.drawText(txt, { x, y, size: fontSize, font, color: rgb(c.r, c.g, c.b), opacity, rotate: degrees(rotation) });
+              }
             }
+          } else if (layout === 'custom') {
+            const cx = (layer.posX ?? 0.5) * width;
+            const cy = height - (layer.posY ?? 0.5) * height;
+            const rad = (rotation * Math.PI) / 180;
+            const x = cx - (tw / 2) * Math.cos(rad) + (th / 2) * Math.sin(rad);
+            const y = cy - (tw / 2) * Math.sin(rad) - (th / 2) * Math.cos(rad);
+            page.drawText(txt, { x, y, size: fontSize, font, color: rgb(c.r, c.g, c.b), opacity, rotate: degrees(rotation) });
+          } else if (layout === 'center') {
+            const rad = (rotation * Math.PI) / 180;
+            const x = width / 2 - (tw / 2) * Math.cos(rad) + (th / 2) * Math.sin(rad);
+            const y = height / 2 - (tw / 2) * Math.sin(rad) - (th / 2) * Math.cos(rad);
+            page.drawText(txt, { x, y, size: fontSize, font, color: rgb(c.r, c.g, c.b), opacity, rotate: degrees(rotation) });
+          } else {
+            const pos = computeAnchor(layout, width, height, tw, th, 36);
+            page.drawText(txt, { x: pos.x, y: pos.y, size: fontSize, font, color: rgb(c.r, c.g, c.b), opacity });
           }
-        } else if (layout === 'center') {
-          const rad = (rotation * Math.PI) / 180;
-          const x = width / 2 - (tw / 2) * Math.cos(rad) + (th / 2) * Math.sin(rad);
-          const y = height / 2 - (tw / 2) * Math.sin(rad) - (th / 2) * Math.cos(rad);
-          page.drawText(txt, { x, y, size: fontSize, font, color: rgb(c.r, c.g, c.b), opacity, rotate: degrees(rotation) });
-        } else {
-          const pos = computeAnchor(layout, width, height, tw, th, 36);
-          page.drawText(txt, { x: pos.x, y: pos.y, size: fontSize, font, color: rgb(c.r, c.g, c.b), opacity });
         }
       }
     }
@@ -1140,14 +1196,24 @@
     const { PDFDocument, StandardFonts, rgb, degrees } = getPdfLib();
     const pdfDoc = await PDFDocument.load(new Uint8Array(await file.arrayBuffer()), { ignoreEncryption: true });
     const pages = pdfDoc.getPages();
-    const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
-    const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+    const fontCache = {};
+    const getFont = async (family = 'Helvetica', bold = false) => {
+      const key = `${family}_${bold ? 'B' : 'R'}`;
+      if (fontCache[key]) return fontCache[key];
+      let std = StandardFonts.Helvetica;
+      if (family === 'TimesRoman') std = bold ? StandardFonts.TimesRomanBold : StandardFonts.TimesRoman;
+      else if (family === 'Courier') std = bold ? StandardFonts.CourierBold : StandardFonts.Courier;
+      else std = bold ? StandardFonts.HelveticaBold : StandardFonts.Helvetica;
+      fontCache[key] = await pdfDoc.embedFont(std);
+      return fontCache[key];
+    };
 
     const pageKeys = Object.keys(annotationsByPage || {});
     for (let k = 0; k < pageKeys.length; k++) {
       const pNum = parseInt(pageKeys[k], 10);
-      const list = annotationsByPage[pNum];
-      if (!list || !list.length || pNum < 1 || pNum > pages.length) continue;
+      const rawList = annotationsByPage[pNum];
+      const list = (rawList || []).filter(a => a && a.visible !== false);
+      if (!list.length || pNum < 1 || pNum > pages.length) continue;
       if (onProgress) onProgress(k + 1, pageKeys.length, `Page ${pNum}…`);
 
       const page = pages[pNum - 1];
@@ -1181,17 +1247,10 @@
             }
           } else if (a.type === 'text') {
             const size = (a.fontSize || 18) * (pW / (a.refWidth || 600));
-            const font = a.bold ? fontBold : fontRegular;
+            const font = await getFont(a.fontFamily || 'Helvetica', !!a.bold);
             String(a.text || '').split('\n').forEach((ln, idx) => {
               page.drawText(sanitizeWinAnsi(ln), { x: a.x * pW, y: pH - a.y * pH - size * (idx + 0.9), size, font, color: rgb(c.r, c.g, c.b), opacity });
             });
-          } else if (a.type === 'stamp') {
-            const size = (a.fontSize || 18) * (pW / (a.refWidth || 600));
-            const txt = sanitizeWinAnsi(String(a.text || 'APPROVED').toUpperCase());
-            const tw = fontBold.widthOfTextAtSize(txt, size);
-            const bx = a.x * pW, by = pH - a.y * pH - size - 12;
-            page.drawRectangle({ x: bx, y: by, width: tw + 20, height: size + 12, borderColor: rgb(c.r, c.g, c.b), borderWidth: 2.2, opacity: 0.92 });
-            page.drawText(txt, { x: bx + 10, y: by + 7, size, font: fontBold, color: rgb(c.r, c.g, c.b), opacity: 0.92 });
           } else if (a.type === 'image' && a.dataUrl) {
             const blob = await (await fetch(a.dataUrl)).blob();
             const embedded = await embedImageBlobInPdf(pdfDoc, blob, { preserveTransparency: true });

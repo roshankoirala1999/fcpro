@@ -1,10 +1,9 @@
 /* ==========================================================================
-   FileCraft Pro — Interactive Visual PDF Editor & Signer
-   Smooth normalized-coordinate studio with:
-   - Directional page-turn animations
-   - Tactile placement ripple feedback
-   - Click-drag Move AND corner Resize handles for images, signatures & shapes
-   - Select, Text, Draw, Highlight, Rect, Circle, Arrow, Redact, Stamps, Zoom
+   FileCraft Pro — Interactive Visual PDF Editor & Signer (Layer-Based)
+   - True Layer system: Text, Draw, Highlight, Rect, Circle, Arrow, Redact, Image
+   - Live property editing for selected layer (text, font, size, color, opacity, bold, stroke)
+   - Drag to move, corner handle to resize, z-order reorder, visibility toggle
+   - Directional page-turn animations & tactile ripple feedback
    ========================================================================== */
 
 (function (global) {
@@ -23,6 +22,12 @@
       img.onerror = reject;
       img.src = dataUrl;
     });
+  }
+
+  function cssFontFor(family) {
+    if (family === 'TimesRoman') return 'Georgia, "Times New Roman", serif';
+    if (family === 'Courier') return '"JetBrains Mono", "Courier New", monospace';
+    return 'Inter, Helvetica, Arial, sans-serif';
   }
 
   function isResizable(a) {
@@ -50,17 +55,13 @@
       const maxLen = Math.max(...lines.map(l => l.length), 3);
       return { x: a.x * w, y: a.y * h, w: maxLen * size * 0.62, h: lines.length * size * 1.25 };
     }
-    if (a.type === 'stamp') {
-      const size = (a.fontSize || 18) * (w / (a.refWidth || 600));
-      const txt = String(a.text || 'APPROVED');
-      return { x: a.x * w, y: a.y * h, w: txt.length * size * 0.72 + 20, h: size + 12 };
-    }
     return null;
   }
 
   function renderAnnotationsToCtx(ctx, list, w, h, selectedId = null, ripple = null) {
     if (list && list.length) {
       for (const a of list) {
+        if (!a || a.visible === false) continue;
         ctx.save();
         ctx.globalAlpha = a.opacity ?? 1;
         const color = a.color || '#0f172a';
@@ -112,18 +113,9 @@
           ctx.stroke();
         } else if (a.type === 'text') {
           const size = (a.fontSize || 18) * (w / (a.refWidth || 600));
-          ctx.font = `${a.bold ? '700' : '400'} ${size}px Inter, Helvetica, sans-serif`;
+          ctx.font = `${a.bold ? '700' : '400'} ${size}px ${cssFontFor(a.fontFamily)}`;
           ctx.textBaseline = 'top';
           String(a.text || '').split('\n').forEach((line, idx) => ctx.fillText(line, a.x * w, a.y * h + idx * size * 1.25));
-        } else if (a.type === 'stamp') {
-          const size = (a.fontSize || 18) * (w / (a.refWidth || 600));
-          const txt = String(a.text || 'APPROVED').toUpperCase();
-          ctx.font = `800 ${size}px "Plus Jakarta Sans", Helvetica, sans-serif`;
-          ctx.textBaseline = 'top';
-          const tw = ctx.measureText(txt).width;
-          ctx.lineWidth = 2.4;
-          ctx.strokeRect(a.x * w, a.y * h, tw + 20, size + 12);
-          ctx.fillText(txt, a.x * w + 10, a.y * h + 6);
         } else if (a.type === 'image' && a.dataUrl) {
           const img = imgCache.get(a.dataUrl);
           if (img) ctx.drawImage(img, a.x * w, a.y * h, a.w * w, a.h * h);
@@ -176,7 +168,8 @@
       file,
       initialTool = 'select',
       onPageChange,
-      onAnnotationsChange
+      onAnnotationsChange,
+      onSelectionChange
     } = options;
 
     const state = {
@@ -186,19 +179,18 @@
       zoom: 1.2,
       tool: initialTool,
       color: '#2563eb',
+      fontFamily: 'Helvetica',
       lineWidth: 3,
       fontSize: 18,
       opacity: 1,
       bold: false,
       fillShape: false,
-      textDraft: 'Approved',
-      stampText: 'APPROVED',
-      stampColor: '#059669',
+      textDraft: '',
       pendingImageDataUrl: null,
       pendingImageAspect: 0.35,
       annotations: {},
       selectedId: null,
-      dragMode: null, // 'move' | 'resize' | 'draw'
+      dragMode: null,
       dragStart: null,
       draftAnnot: null,
       dragMoveOffset: null,
@@ -214,18 +206,28 @@
       return state.annotations[state.currentPage];
     }
 
+    function getSelectedAnnot() {
+      if (!state.selectedId) return null;
+      return getPageAnnots().find(a => a.id === state.selectedId) || null;
+    }
+
     function getTotalAnnotationCount() {
       return Object.values(state.annotations).reduce((sum, arr) => sum + (arr?.length || 0), 0);
     }
 
+    function notifyLayers() {
+      onAnnotationsChange?.(getTotalAnnotationCount(), getPageAnnots(), state.selectedId);
+      onSelectionChange?.(getSelectedAnnot());
+    }
+
     function commitHistory() {
       state.history.push(state.annotations);
-      onAnnotationsChange?.(getTotalAnnotationCount());
+      notifyLayers();
     }
 
     function triggerRipple(x, y, color) {
       const start = performance.now();
-      const duration = 360;
+      const duration = 340;
       const tick = (now) => {
         const p = Math.min(1, (now - start) / duration);
         state.ripple = p < 1 ? { x, y, color, progress: p } : null;
@@ -271,6 +273,7 @@
         stackEl.classList.add(direction > 0 ? 'page-anim-next' : 'page-anim-prev');
       }
       onPageChange?.(state.currentPage, state.totalPages, state.zoom);
+      notifyLayers();
     }
 
     function getNormPos(e) {
@@ -284,9 +287,8 @@
     }
 
     function hitResizeHandle(pos) {
-      if (!state.selectedId) return null;
-      const sel = getPageAnnots().find(a => a.id === state.selectedId);
-      if (!isResizable(sel)) return null;
+      const sel = getSelectedAnnot();
+      if (!sel || sel.visible === false || !isResizable(sel)) return null;
       const w = overlayCanvas.width, h = overlayCanvas.height;
       const b = getAnnotBounds(sel, w, h);
       if (!b) return null;
@@ -299,6 +301,7 @@
       const w = overlayCanvas.width, h = overlayCanvas.height;
       const list = getPageAnnots();
       for (let i = list.length - 1; i >= 0; i--) {
+        if (list[i].visible === false) continue;
         const b = getAnnotBounds(list[i], w, h);
         if (!b) continue;
         const px = pos.x * w, py = pos.y * h;
@@ -328,6 +331,7 @@
           state.dragMoveOffset = { orig: JSON.parse(JSON.stringify(hit)) };
         }
         redrawOverlay();
+        notifyLayers();
         return;
       }
 
@@ -335,8 +339,10 @@
         const annot = {
           id: crypto.randomUUID(),
           type: 'text',
+          visible: true,
           x: pos.x, y: pos.y,
           text: state.textDraft?.trim() || 'Text',
+          fontFamily: state.fontFamily,
           fontSize: state.fontSize,
           bold: state.bold,
           color: state.color,
@@ -350,31 +356,14 @@
         return;
       }
 
-      if (state.tool === 'stamp') {
-        const annot = {
-          id: crypto.randomUUID(),
-          type: 'stamp',
-          x: pos.x, y: pos.y,
-          text: state.stampText,
-          fontSize: Math.max(16, state.fontSize),
-          color: state.stampColor,
-          opacity: 0.92,
-          refWidth: overlayCanvas.width
-        };
-        getPageAnnots().push(annot);
-        state.selectedId = annot.id;
-        commitHistory();
-        triggerRipple(pos.x, pos.y, state.stampColor);
-        return;
-      }
-
       if (state.tool === 'image') {
-        if (!state.pendingImageDataUrl) { showToast('Add a signature or image first.', 'warning'); return; }
+        if (!state.pendingImageDataUrl) { showToast('Choose an image first.', 'warning'); return; }
         const imgW = state.pendingImageWidthNorm || 0.28;
         const imgH = imgW * state.pendingImageAspect * (overlayCanvas.width / overlayCanvas.height);
         const annot = {
           id: crypto.randomUUID(),
           type: 'image',
+          visible: true,
           x: Math.max(0, Math.min(1 - imgW, pos.x - imgW / 2)),
           y: Math.max(0, Math.min(1 - imgH, pos.y - imgH / 2)),
           w: imgW, h: imgH,
@@ -393,13 +382,14 @@
       state.dragMode = 'draw';
       state.dragStart = pos;
       if (state.tool === 'draw') {
-        state.draftAnnot = { id: crypto.randomUUID(), type: 'draw', points: [pos], color: state.color, lineWidth: state.lineWidth, opacity: state.opacity };
+        state.draftAnnot = { id: crypto.randomUUID(), type: 'draw', visible: true, points: [pos], color: state.color, lineWidth: state.lineWidth, opacity: state.opacity };
       } else if (state.tool === 'line' || state.tool === 'arrow') {
-        state.draftAnnot = { id: crypto.randomUUID(), type: state.tool, x1: pos.x, y1: pos.y, x2: pos.x, y2: pos.y, color: state.color, lineWidth: state.lineWidth, opacity: state.opacity };
+        state.draftAnnot = { id: crypto.randomUUID(), type: state.tool, visible: true, x1: pos.x, y1: pos.y, x2: pos.x, y2: pos.y, color: state.color, lineWidth: state.lineWidth, opacity: state.opacity };
       } else {
         state.draftAnnot = {
           id: crypto.randomUUID(),
           type: state.tool,
+          visible: true,
           x: pos.x, y: pos.y, w: 0, h: 0,
           color: state.tool === 'highlight' ? '#facc15' : state.color,
           fill: state.fillShape,
@@ -423,7 +413,7 @@
       e.preventDefault();
 
       if (state.dragMode === 'resize' && state.selectedId) {
-        const target = getPageAnnots().find(a => a.id === state.selectedId);
+        const target = getSelectedAnnot();
         const orig = state.dragMoveOffset?.orig;
         if (!target || !orig) return;
         const newW = Math.max(0.03, orig.w + (pos.x - state.dragStart.x));
@@ -442,7 +432,7 @@
       if (state.dragMode === 'move' && state.selectedId) {
         const dx = pos.x - state.dragStart.x;
         const dy = pos.y - state.dragStart.y;
-        const target = getPageAnnots().find(a => a.id === state.selectedId);
+        const target = getSelectedAnnot();
         const orig = state.dragMoveOffset?.orig;
         if (!target || !orig) return;
         if (target.type === 'line' || target.type === 'arrow') {
@@ -525,13 +515,56 @@
         state.zoom = Math.max(0.5, Math.min(2.5, z));
         await renderCurrentPage(0);
       },
+      getPageLayers() { return getPageAnnots(); },
+      getSelected: getSelectedAnnot,
+      selectById(id) {
+        state.selectedId = id;
+        state.tool = 'select';
+        redrawOverlay();
+        notifyLayers();
+      },
+      updateSelected(patch, saveHistory = false) {
+        const sel = getSelectedAnnot();
+        if (!sel) return;
+        Object.assign(sel, patch);
+        redrawOverlay();
+        if (saveHistory) commitHistory();
+        else onAnnotationsChange?.(getTotalAnnotationCount(), getPageAnnots(), state.selectedId);
+      },
+      toggleVisibility(id) {
+        const item = getPageAnnots().find(a => a.id === id);
+        if (!item) return;
+        item.visible = item.visible === false ? true : false;
+        commitHistory();
+        redrawOverlay();
+      },
+      moveLayer(id, delta) {
+        const arr = getPageAnnots();
+        const idx = arr.findIndex(a => a.id === id);
+        const nextIdx = idx + delta;
+        if (idx < 0 || nextIdx < 0 || nextIdx >= arr.length) return;
+        const [item] = arr.splice(idx, 1);
+        arr.splice(nextIdx, 0, item);
+        commitHistory();
+        redrawOverlay();
+      },
+      deleteById(id) {
+        const arr = getPageAnnots();
+        const idx = arr.findIndex(a => a.id === id);
+        if (idx > -1) {
+          arr.splice(idx, 1);
+          if (state.selectedId === id) state.selectedId = null;
+          commitHistory();
+          redrawOverlay();
+        }
+      },
       undo() {
         const prev = state.history.undo();
         if (prev !== null) {
           state.annotations = prev;
           state.selectedId = null;
           redrawOverlay();
-          onAnnotationsChange?.(getTotalAnnotationCount());
+          notifyLayers();
         }
       },
       redo() {
@@ -540,19 +573,11 @@
           state.annotations = next;
           state.selectedId = null;
           redrawOverlay();
-          onAnnotationsChange?.(getTotalAnnotationCount());
+          notifyLayers();
         }
       },
       deleteSelected() {
-        if (!state.selectedId) return;
-        const arr = getPageAnnots();
-        const idx = arr.findIndex(a => a.id === state.selectedId);
-        if (idx > -1) {
-          arr.splice(idx, 1);
-          state.selectedId = null;
-          commitHistory();
-          redrawOverlay();
-        }
+        if (state.selectedId) this.deleteById(state.selectedId);
       },
       clearPage() {
         if (!getPageAnnots().length) return;
@@ -571,6 +596,7 @@
           const annot = {
             id: crypto.randomUUID(),
             type: 'image',
+            visible: true,
             x: 0.5 - widthNorm / 2,
             y: Math.max(0.05, 0.5 - imgH / 2),
             w: widthNorm, h: imgH,
@@ -620,15 +646,9 @@
     };
 
     const start = (e) => {
-      e.preventDefault();
-      drawing = true;
-      const p = getPos(e);
-      ctx.beginPath();
-      ctx.moveTo(p.x, p.y);
-      ctx.strokeStyle = penColor;
-      ctx.lineWidth = penWidth;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
+      e.preventDefault(); drawing = true; const p = getPos(e);
+      ctx.beginPath(); ctx.moveTo(p.x, p.y);
+      ctx.strokeStyle = penColor; ctx.lineWidth = penWidth; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     };
     const move = (e) => { if (!drawing) return; e.preventDefault(); const p = getPos(e); ctx.lineTo(p.x, p.y); ctx.stroke(); hasInk = true; };
     const end = () => { drawing = false; };
@@ -658,17 +678,13 @@
 
   function renderTypedSignatureDataUrl(text, { font = 'Dancing Script', color = '#0f172a', dateLine = '' } = {}) {
     const c = document.createElement('canvas');
-    c.width = 520;
-    c.height = dateLine ? 180 : 140;
+    c.width = 520; c.height = dateLine ? 180 : 140;
     const ctx = c.getContext('2d');
-    ctx.fillStyle = color;
-    ctx.textBaseline = 'middle';
+    ctx.fillStyle = color; ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
     ctx.font = `700 68px "${font}", cursive`;
-    ctx.textAlign = 'center';
     ctx.fillText(text || 'Signature', c.width / 2, dateLine ? 70 : 72);
     if (dateLine) {
-      ctx.font = `500 20px Inter, sans-serif`;
-      ctx.fillStyle = '#475569';
+      ctx.font = '500 20px Inter, sans-serif'; ctx.fillStyle = '#475569';
       ctx.fillText(dateLine, c.width / 2, 138);
     }
     return c.toDataURL('image/png');

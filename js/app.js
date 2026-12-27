@@ -17,13 +17,41 @@
   function applyTheme(theme) {
     document.documentElement.setAttribute('data-theme', theme);
     try { localStorage.setItem('fcpro_theme', theme); } catch (_) {}
-    const btn = document.getElementById('theme-toggle');
-    if (btn) {
-      btn.title = theme === 'dark' ? 'Light mode' : 'Dark mode';
-      btn.innerHTML = theme === 'dark'
-        ? '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>'
-        : '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+    const iconEl = document.getElementById('settings-theme-icon');
+    const lblEl = document.getElementById('settings-theme-label');
+    const pillEl = document.getElementById('settings-theme-pill');
+    const isDark = theme === 'dark';
+    if (iconEl) {
+      iconEl.innerHTML = isDark
+        ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>'
+        : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
     }
+    if (lblEl) lblEl.textContent = isDark ? 'Night mode' : 'Day mode';
+    if (pillEl) pillEl.textContent = isDark ? 'Dark' : 'Light';
+  }
+
+  function applyReduceMotion(reduce) {
+    if (reduce) document.documentElement.setAttribute('data-reduce-motion', 'true');
+    else document.documentElement.removeAttribute('data-reduce-motion');
+    try { localStorage.setItem('fcpro_reduce_motion', reduce ? '1' : '0'); } catch (_) {}
+    const lbl = document.getElementById('settings-motion-label');
+    const pill = document.getElementById('settings-motion-pill');
+    if (lbl) lbl.textContent = reduce ? 'Reduced motion' : 'Smooth motion on';
+    if (pill) pill.textContent = reduce ? 'Off' : 'On';
+  }
+
+  function closeSettings() {
+    document.getElementById('settings-popover')?.classList.add('hidden');
+    document.getElementById('settings-btn')?.setAttribute('aria-expanded', 'false');
+  }
+
+  function openDeveloperModal() {
+    closeSettings();
+    document.getElementById('developer-modal')?.classList.remove('hidden');
+  }
+
+  function closeDeveloperModal() {
+    document.getElementById('developer-modal')?.classList.add('hidden');
   }
 
   /* Smooth Scroll Progress Ribbon + Header Depth + Staggered Scroll Reveals */
@@ -177,7 +205,7 @@
     const mount = document.getElementById('ws-mount');
     mount.innerHTML = '';
 
-    const registry = { ...FCPro.pdfTools, ...FCPro.convertTools };
+    const registry = { ...FCPro.pdfTools, ...FCPro.convertTools, ...(FCPro.utilityTools || {}) };
     const mounter = registry[toolId];
     if (mounter) {
       const cleanup = mounter(mount, {
@@ -248,7 +276,13 @@
       const inField = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); const s = document.getElementById('global-search'); s?.focus(); s?.select(); return; }
       if (!inField && e.key === '/') { e.preventDefault(); document.getElementById('global-search')?.focus(); return; }
-      if (e.key === 'Escape') { document.getElementById('search-dropdown')?.classList.add('hidden'); FCPro.ui.closePreviewModal(); return; }
+      if (e.key === 'Escape') {
+        document.getElementById('search-dropdown')?.classList.add('hidden');
+        closeSettings();
+        closeDeveloperModal();
+        FCPro.ui.closePreviewModal();
+        return;
+      }
 
       const ed = FCPro._activeEditor;
       if (ed && !inField) {
@@ -261,13 +295,52 @@
     });
   }
 
-  function init() {
-    let savedTheme = 'light';
-    try { savedTheme = localStorage.getItem('fcpro_theme') || (global.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); } catch (_) {}
-    applyTheme(savedTheme);
-    document.getElementById('theme-toggle')?.addEventListener('click', () => {
+  function setupSettingsMenu() {
+    const btn = document.getElementById('settings-btn');
+    const pop = document.getElementById('settings-popover');
+    if (!btn || !pop) return;
+
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const willOpen = pop.classList.contains('hidden');
+      pop.classList.toggle('hidden', !willOpen);
+      btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    });
+
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('#settings-wrap')) closeSettings();
+    });
+
+    document.getElementById('settings-theme-toggle')?.addEventListener('click', () => {
       applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
     });
+
+    document.getElementById('settings-motion-toggle')?.addEventListener('click', () => {
+      const reduced = document.documentElement.getAttribute('data-reduce-motion') === 'true';
+      applyReduceMotion(!reduced);
+    });
+
+    document.getElementById('settings-guide-link')?.addEventListener('click', () => {
+      setTimeout(closeSettings, 120);
+    });
+
+    document.getElementById('open-developer-btn')?.addEventListener('click', openDeveloperModal);
+    document.getElementById('developer-modal-close')?.addEventListener('click', closeDeveloperModal);
+    document.getElementById('developer-modal')?.addEventListener('click', (e) => {
+      if (e.target.id === 'developer-modal') closeDeveloperModal();
+    });
+  }
+
+  function init() {
+    let savedTheme = 'light';
+    let savedReduce = false;
+    try {
+      savedTheme = localStorage.getItem('fcpro_theme') || (global.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      savedReduce = localStorage.getItem('fcpro_reduce_motion') === '1';
+    } catch (_) {}
+    applyTheme(savedTheme);
+    applyReduceMotion(savedReduce);
+    setupSettingsMenu();
 
     const pdfjsLib = global['pdfjs-dist/build/pdf'];
     if (pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';

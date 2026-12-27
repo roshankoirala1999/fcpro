@@ -601,11 +601,84 @@
   }
 
   /* ----------------------------------------------------------------------
-     5. INTERACTIVE EDIT & SIGN PDF STUDIO
+     5. INTERACTIVE EDIT & SIGN PDF STUDIO (Layer-Based + Live Property Edit)
      ---------------------------------------------------------------------- */
   function mountVisualEditor(root, { isSignMode = false, initialFiles = [], onChainTool }) {
     const { main, panel, progress, results } = makeTwoCol(root);
     let controller = null, sigPad = null, currentFile = null;
+
+    const layerLabel = (a, idx) => {
+      if (a.type === 'text') return `T  ${String(a.text || 'Text').split('\n')[0].slice(0, 22)}`;
+      if (a.type === 'draw') return `✎  Drawing #${idx + 1}`;
+      if (a.type === 'highlight') return `▬  Highlight #${idx + 1}`;
+      if (a.type === 'rect') return `▭  Rectangle #${idx + 1}`;
+      if (a.type === 'circle') return `○  Circle #${idx + 1}`;
+      if (a.type === 'arrow') return `↗  Arrow #${idx + 1}`;
+      if (a.type === 'whiteout') return `■  Redact #${idx + 1}`;
+      if (a.type === 'image') return isSignMode ? `✍  Signature #${idx + 1}` : `🖼  Image #${idx + 1}`;
+      return `Layer #${idx + 1}`;
+    };
+
+    const renderLayersPanel = (layers = [], selectedId = null) => {
+      const box = panel.querySelector('#ed-layers-list');
+      if (!box) return;
+      if (!layers.length) {
+        box.innerHTML = `<div class="layer-empty">No layers on this page</div>`;
+        return;
+      }
+      box.innerHTML = '';
+      // Display top-most layer first
+      for (let i = layers.length - 1; i >= 0; i--) {
+        const a = layers[i];
+        const row = document.createElement('div');
+        row.className = `layer-row ${a.id === selectedId ? 'active' : ''} ${a.visible === false ? 'is-hidden' : ''}`;
+        row.innerHTML = `
+          <span class="layer-swatch" style="background:${escapeHtml(a.color || '#2563eb')};"></span>
+          <span class="layer-name" title="${escapeHtml(layerLabel(a, i))}">${escapeHtml(layerLabel(a, i))}</span>
+          <div class="layer-btns">
+            <button type="button" class="layer-icon-btn" data-la="vis" title="${a.visible === false ? 'Show' : 'Hide'}">${a.visible === false ? '◌' : '👁'}</button>
+            <button type="button" class="layer-icon-btn" data-la="up" title="Bring Forward">↑</button>
+            <button type="button" class="layer-icon-btn" data-la="down" title="Send Backward">↓</button>
+            <button type="button" class="layer-icon-btn danger" data-la="del" title="Delete">✕</button>
+          </div>
+        `;
+        row.addEventListener('click', (e) => {
+          if (e.target.closest('button')) return;
+          controller?.selectById(a.id);
+          main.querySelectorAll('#ed-toolbar [data-tool]').forEach(b => b.classList.toggle('active', b.dataset.tool === 'select'));
+        });
+        row.querySelector('[data-la="vis"]').addEventListener('click', () => controller?.toggleVisibility(a.id));
+        row.querySelector('[data-la="up"]').addEventListener('click', () => controller?.moveLayer(a.id, 1));
+        row.querySelector('[data-la="down"]').addEventListener('click', () => controller?.moveLayer(a.id, -1));
+        row.querySelector('[data-la="del"]').addEventListener('click', () => controller?.deleteById(a.id));
+        box.appendChild(row);
+      }
+    };
+
+    const syncControlsFromSelection = (sel) => {
+      if (isSignMode) return;
+      const badge = panel.querySelector('#ed-sel-badge');
+      if (badge) badge.textContent = sel ? `Editing: ${sel.type}` : 'New layer';
+      if (!sel) return;
+      if (sel.color) panel.querySelector('#ed-color').value = sel.color;
+      if (sel.fontFamily) panel.querySelector('#ed-font-family').value = sel.fontFamily;
+      if (sel.fontSize) {
+        panel.querySelector('#ed-fs').value = sel.fontSize;
+        panel.querySelector('#ed-fs-val').textContent = sel.fontSize;
+      }
+      if (sel.lineWidth) {
+        panel.querySelector('#ed-lw').value = sel.lineWidth;
+        panel.querySelector('#ed-lw-val').textContent = sel.lineWidth;
+      }
+      const opPct = Math.round((sel.opacity ?? 1) * 100);
+      panel.querySelector('#ed-op').value = opPct;
+      panel.querySelector('#ed-op-val').textContent = `${opPct}%`;
+      panel.querySelector('#ed-bold').checked = !!sel.bold;
+      panel.querySelector('#ed-fill').checked = !!sel.fill;
+      if (sel.type === 'text' && document.activeElement !== panel.querySelector('#ed-text-input')) {
+        panel.querySelector('#ed-text-input').value = sel.text || '';
+      }
+    };
 
     const loadFile = async (file) => {
       if (detectFileType(file) !== 'pdf') { showToast('PDF files only.', 'warning'); return; }
@@ -624,7 +697,6 @@
             <button type="button" class="ed-tool-btn" data-tool="circle">○ Circle</button>
             <button type="button" class="ed-tool-btn" data-tool="arrow">↗ Arrow</button>
             <button type="button" class="ed-tool-btn" data-tool="whiteout">■ Redact</button>
-            <button type="button" class="ed-tool-btn" data-tool="stamp">★ Stamp</button>
             ` : `<button type="button" class="ed-tool-btn" data-tool="text">T Text / Date</button>`}
             <div class="tool-sep"></div>
             <button type="button" class="ed-tool-btn" id="ed-undo" title="Undo">↩</button>
@@ -664,10 +736,12 @@
           main.querySelector('#ed-page-label').textContent = `${p} / ${t}`;
           main.querySelector('#ed-zoom-label').textContent = `${Math.round(z * 100)}%`;
         },
-        onAnnotationsChange: (cnt) => {
+        onAnnotationsChange: (cnt, pageLayers, selectedId) => {
           const b = panel.querySelector('#ed-count');
           if (b) b.textContent = `${cnt}`;
-        }
+          renderLayersPanel(pageLayers, selectedId);
+        },
+        onSelectionChange: syncControlsFromSelection
       });
 
       await controller.init();
@@ -677,8 +751,10 @@
       if (txtIn) controller.state.textDraft = txtIn.value;
       if (!isSignMode) {
         controller.state.color = panel.querySelector('#ed-color').value;
+        controller.state.fontFamily = panel.querySelector('#ed-font-family').value;
         controller.state.lineWidth = parseInt(panel.querySelector('#ed-lw').value, 10) || 3;
         controller.state.fontSize = parseInt(panel.querySelector('#ed-fs').value, 10) || 18;
+        controller.state.opacity = (parseInt(panel.querySelector('#ed-op').value, 10) || 100) / 100;
         controller.state.bold = panel.querySelector('#ed-bold').checked;
         controller.state.fillShape = panel.querySelector('#ed-fill').checked;
       }
@@ -696,13 +772,13 @@
       main.querySelector('#ed-next').addEventListener('click', () => controller.goToPage(controller.state.currentPage + 1));
       main.querySelector('#ed-zoom-out').addEventListener('click', () => controller.setZoom(controller.state.zoom - 0.2));
       main.querySelector('#ed-zoom-in').addEventListener('click', () => controller.setZoom(controller.state.zoom + 0.2));
-      main.querySelector('#ed-change').addEventListener('click', () => { controller?.destroy?.(); controller = null; currentFile = null; results.innerHTML = ''; renderEmpty(); panel.querySelector('#ed-save').disabled = true; });
+      main.querySelector('#ed-change').addEventListener('click', () => { controller?.destroy?.(); controller = null; currentFile = null; results.innerHTML = ''; renderEmpty(); renderLayersPanel([], null); panel.querySelector('#ed-save').disabled = true; });
       FCPro._activeEditor = controller;
     };
 
     const renderEmpty = () => ui.renderDropZone(main, {
       title: isSignMode ? 'Drop a PDF to sign' : 'Drop a PDF to edit',
-      desc: isSignMode ? 'Draw · Type · Upload · Drag & Resize' : 'Text · Draw · Highlight · Shapes · Redact · Stamps',
+      desc: isSignMode ? 'Draw · Type · Upload · Drag & Resize' : 'Text · Draw · Highlight · Shapes · Redact · Layers',
       accept: '.pdf',
       id: 'ed-drop'
     }, f => loadFile(f[0]));
@@ -722,7 +798,7 @@
         </div>
       </div>
       <div id="sig-tab-type" class="hidden">
-        <div class="field"><input type="text" class="input" id="sig-type-text" value="Roshan Koirala" placeholder="Full name"></div>
+        <div class="field"><input type="text" class="input" id="sig-type-text" placeholder="Your name"></div>
         <div class="row-2" style="margin-bottom:10px;">
           <select class="select" id="sig-font"><option value="Dancing Script">Script</option><option value="Caveat">Hand</option></select>
           <input type="color" class="input" id="sig-type-color" value="#0f172a" style="padding:3px;height:38px;">
@@ -738,39 +814,55 @@
       </div>
       <button type="button" class="btn btn-secondary btn-block" id="sig-place" style="margin-bottom:11px;">+ Place Signature</button>
       <div class="field"><label class="field-label">Date / Text</label><input type="text" class="input" id="ed-text-input" value="${new Date().toLocaleDateString()}"></div>
+      <div class="field">
+        <label class="field-label">Layers</label>
+        <div class="layers-list" id="ed-layers-list"><div class="layer-empty">No layers on this page</div></div>
+      </div>
       <div class="divider"></div>
       <button type="button" class="btn btn-primary btn-lg btn-block" id="ed-save" disabled>Save Signed PDF</button>
     ` : `
-      <h3 class="panel-title">Style <span class="fmt-chip" id="ed-count">0</span></h3>
+      <h3 class="panel-title">Properties <span class="fmt-chip" id="ed-sel-badge">New layer</span></h3>
+      <div class="field">
+        <textarea class="textarea" id="ed-text-input" style="min-height:56px;font-family:var(--font-body);" placeholder="Type text…"></textarea>
+      </div>
+      <div class="row-2">
+        <div class="field"><label class="field-label">Font</label>
+          <select class="select" id="ed-font-family">
+            <option value="Helvetica">Sans (Helvetica)</option>
+            <option value="TimesRoman">Serif (Times)</option>
+            <option value="Courier">Mono (Courier)</option>
+          </select>
+        </div>
+        <div class="field"><label class="field-label">Color</label>
+          <input type="color" class="input" id="ed-color" value="#2563eb" style="padding:3px;height:38px;">
+        </div>
+      </div>
       <div class="field">
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
           ${['#ff4757','#2563eb','#059669','#f59e0b','#0f172a','#7c3aed','#facc15'].map(c =>
-            `<button type="button" class="color-swatch" data-col="${c}" style="width:26px;height:26px;border-radius:8px;background:${c};border:2px solid var(--border-light);"></button>`
+            `<button type="button" class="color-swatch" data-col="${c}" style="width:24px;height:24px;border-radius:7px;background:${c};border:2px solid var(--border-light);"></button>`
           ).join('')}
-          <input type="color" id="ed-color" value="#2563eb" style="width:30px;height:28px;border:none;padding:0;background:none;cursor:pointer;">
         </div>
       </div>
       <div class="row-2">
+        <div class="field"><label class="field-label">Size <span class="range-value" id="ed-fs-val">18</span></label><input type="range" class="range" id="ed-fs" min="8" max="72" value="18"></div>
+        <div class="field"><label class="field-label">Opacity <span class="range-value" id="ed-op-val">100%</span></label><input type="range" class="range" id="ed-op" min="10" max="100" value="100"></div>
+      </div>
+      <div class="row-2">
         <div class="field"><label class="field-label">Stroke <span class="range-value" id="ed-lw-val">3</span></label><input type="range" class="range" id="ed-lw" min="1" max="16" value="3"></div>
-        <div class="field"><label class="field-label">Font <span class="range-value" id="ed-fs-val">18</span></label><input type="range" class="range" id="ed-fs" min="10" max="64" value="18"></div>
-      </div>
-      <div class="field">
-        <textarea class="textarea" id="ed-text-input" style="min-height:60px;font-family:var(--font-body);" placeholder="Text to place…">Approved</textarea>
-        <div class="row-2" style="margin-top:7px;">
-          <label class="checkbox-row"><input type="checkbox" id="ed-bold"><span>Bold</span></label>
-          <label class="checkbox-row"><input type="checkbox" id="ed-fill"><span>Tint Fill</span></label>
+        <div class="field" style="padding-top:20px;">
+          <div style="display:flex;gap:12px;">
+            <label class="checkbox-row" style="margin:0;"><input type="checkbox" id="ed-bold"><span>Bold</span></label>
+            <label class="checkbox-row" style="margin:0;"><input type="checkbox" id="ed-fill"><span>Fill</span></label>
+          </div>
         </div>
       </div>
-      <div class="field">
-        <label class="field-label">Stamps</label>
-        <div class="stamp-grid">
-          ${[['APPROVED','#059669'],['CONFIDENTIAL','#ef4444'],['DRAFT','#d97706'],['PAID','#2563eb'],['COPY','#475569'],['URGENT','#be123c']].map(([t, c]) =>
-            `<button type="button" class="stamp-btn" data-stamp="${t}" data-scol="${c}" style="color:${c};">${t}</button>`
-          ).join('')}
-        </div>
-      </div>
-      <div class="field"><label class="field-label">Image / Logo</label><input type="file" class="input" id="ed-img-input" accept="image/*"></div>
+      <div class="field"><label class="field-label">Insert Image</label><input type="file" class="input" id="ed-img-input" accept="image/*"></div>
       <div class="divider"></div>
+      <div class="field">
+        <label class="field-label"><span>Layers (Current Page)</span><span class="fmt-chip" id="ed-count">0</span></label>
+        <div class="layers-list" id="ed-layers-list"><div class="layer-empty">No layers on this page</div></div>
+      </div>
       <button type="button" class="btn btn-primary btn-lg btn-block" id="ed-save" disabled>Export PDF</button>
     `;
 
@@ -795,25 +887,54 @@
         if (!controller) return showToast('Upload a PDF first.', 'warning');
         let url = null;
         if (sigTab === 'draw') { if (!sigPad.hasInk()) return showToast('Draw your signature.', 'warning'); url = sigPad.toDataUrl(); }
-        else if (sigTab === 'type') url = FCPro.visualEditor.renderTypedSignatureDataUrl(panel.querySelector('#sig-type-text').value, { font: panel.querySelector('#sig-font').value, color: panel.querySelector('#sig-type-color').value, dateLine: panel.querySelector('#sig-add-date').checked ? new Date().toLocaleDateString() : '' });
+        else if (sigTab === 'type') url = FCPro.visualEditor.renderTypedSignatureDataUrl(panel.querySelector('#sig-type-text').value || 'Signature', { font: panel.querySelector('#sig-font').value, color: panel.querySelector('#sig-type-color').value, dateLine: panel.querySelector('#sig-add-date').checked ? new Date().toLocaleDateString() : '' });
         else url = uploadedSigUrl;
         if (!url) return showToast('Upload an image first.', 'warning');
         controller.placeImageCenter(url, (parseInt(panel.querySelector('#sig-width').value, 10) || 26) / 100);
       });
-      panel.querySelector('#ed-text-input').addEventListener('input', e => { if (controller) controller.state.textDraft = e.target.value; });
+      panel.querySelector('#ed-text-input').addEventListener('input', e => {
+        if (!controller) return;
+        controller.state.textDraft = e.target.value;
+        if (controller.getSelected()?.type === 'text') controller.updateSelected({ text: e.target.value });
+      });
     } else {
-      panel.querySelectorAll('.color-swatch').forEach(sw => sw.addEventListener('click', () => { panel.querySelector('#ed-color').value = sw.dataset.col; if (controller) controller.state.color = sw.dataset.col; }));
-      panel.querySelector('#ed-color').addEventListener('input', e => { if (controller) controller.state.color = e.target.value; });
-      panel.querySelector('#ed-lw').addEventListener('input', e => { panel.querySelector('#ed-lw-val').textContent = e.target.value; if (controller) controller.state.lineWidth = parseInt(e.target.value, 10); });
-      panel.querySelector('#ed-fs').addEventListener('input', e => { panel.querySelector('#ed-fs-val').textContent = e.target.value; if (controller) controller.state.fontSize = parseInt(e.target.value, 10); });
-      panel.querySelector('#ed-text-input').addEventListener('input', e => { if (controller) controller.state.textDraft = e.target.value; });
-      panel.querySelector('#ed-bold').addEventListener('change', e => { if (controller) controller.state.bold = e.target.checked; });
-      panel.querySelector('#ed-fill').addEventListener('change', e => { if (controller) controller.state.fillShape = e.target.checked; });
-      panel.querySelectorAll('[data-stamp]').forEach(btn => btn.addEventListener('click', () => {
-        if (!controller) return showToast('Upload a PDF first.', 'warning');
-        controller.state.stampText = btn.dataset.stamp; controller.state.stampColor = btn.dataset.scol; controller.setTool('stamp');
-        main.querySelectorAll('#ed-toolbar [data-tool]').forEach(b => b.classList.toggle('active', b.dataset.tool === 'stamp'));
+      const liveUpdate = (patch, save = false) => {
+        if (!controller) return;
+        Object.assign(controller.state, patch);
+        if (controller.getSelected()) controller.updateSelected(patch, save);
+      };
+      panel.querySelectorAll('.color-swatch').forEach(sw => sw.addEventListener('click', () => {
+        panel.querySelector('#ed-color').value = sw.dataset.col;
+        liveUpdate({ color: sw.dataset.col }, true);
       }));
+      panel.querySelector('#ed-color').addEventListener('input', e => liveUpdate({ color: e.target.value }));
+      panel.querySelector('#ed-color').addEventListener('change', e => liveUpdate({ color: e.target.value }, true));
+      panel.querySelector('#ed-font-family').addEventListener('change', e => liveUpdate({ fontFamily: e.target.value }, true));
+      panel.querySelector('#ed-lw').addEventListener('input', e => {
+        const v = parseInt(e.target.value, 10);
+        panel.querySelector('#ed-lw-val').textContent = v;
+        liveUpdate({ lineWidth: v });
+      });
+      panel.querySelector('#ed-lw').addEventListener('change', e => liveUpdate({ lineWidth: parseInt(e.target.value, 10) }, true));
+      panel.querySelector('#ed-fs').addEventListener('input', e => {
+        const v = parseInt(e.target.value, 10);
+        panel.querySelector('#ed-fs-val').textContent = v;
+        liveUpdate({ fontSize: v });
+      });
+      panel.querySelector('#ed-fs').addEventListener('change', e => liveUpdate({ fontSize: parseInt(e.target.value, 10) }, true));
+      panel.querySelector('#ed-op').addEventListener('input', e => {
+        const v = parseInt(e.target.value, 10);
+        panel.querySelector('#ed-op-val').textContent = `${v}%`;
+        liveUpdate({ opacity: v / 100 });
+      });
+      panel.querySelector('#ed-op').addEventListener('change', e => liveUpdate({ opacity: parseInt(e.target.value, 10) / 100 }, true));
+      panel.querySelector('#ed-text-input').addEventListener('input', e => {
+        if (!controller) return;
+        controller.state.textDraft = e.target.value;
+        if (controller.getSelected()?.type === 'text') controller.updateSelected({ text: e.target.value });
+      });
+      panel.querySelector('#ed-bold').addEventListener('change', e => liveUpdate({ bold: e.target.checked }, true));
+      panel.querySelector('#ed-fill').addEventListener('change', e => liveUpdate({ fill: e.target.checked, fillShape: e.target.checked }, true));
       panel.querySelector('#ed-img-input').addEventListener('change', e => {
         const f = e.target.files?.[0]; if (!f || !controller) return;
         const r = new FileReader(); r.onload = () => controller.placeImageCenter(r.result, 0.25); r.readAsDataURL(f); e.target.value = '';
@@ -838,73 +959,390 @@
   }
 
   /* ----------------------------------------------------------------------
-     6–12. WATERMARK, PAGE NUMBERS, CROP/RESIZE, METADATA, FLATTEN, EXPORTS
+     6. WATERMARK PDF (Live Simultaneous Preview + Multiple Layers)
      ---------------------------------------------------------------------- */
   function mountWatermarkPdf(root, { initialFiles = [], onChainTool }) {
     const { main, panel, progress, results } = makeTwoCol(root);
-    let sourceFile = null, wmImgFile = null, kind = 'text';
+    let sourceFile = null, pdfDoc = null, currentPage = 1, totalPages = 0;
+    let basePageW = 595, basePageH = 842; // PDF points for 1:1 font scaling
+    const imgCache = new Map();
+
+    const makeTextLayer = (idx = 1) => ({
+      id: crypto.randomUUID(),
+      visible: true,
+      kind: 'text',
+      text: idx === 1 ? 'Watermark' : `Layer ${idx}`,
+      fontFamily: 'Helvetica',
+      bold: true,
+      fontSize: 48,
+      color: '#ef4444',
+      opacity: 0.28,
+      rotation: -45,
+      layout: 'center',
+      posX: 0.5,
+      posY: 0.5,
+      pageRange: 'all',
+      imageFile: null,
+      imageDataUrl: null,
+      imageScale: 0.35
+    });
+
+    const makeImageLayer = () => ({
+      id: crypto.randomUUID(),
+      visible: true,
+      kind: 'image',
+      text: '',
+      fontFamily: 'Helvetica',
+      bold: true,
+      fontSize: 48,
+      color: '#ef4444',
+      opacity: 0.35,
+      rotation: 0,
+      layout: 'center',
+      posX: 0.5,
+      posY: 0.5,
+      pageRange: 'all',
+      imageFile: null,
+      imageDataUrl: null,
+      imageScale: 0.32
+    });
+
+    let layers = [makeTextLayer(1)];
+    let selectedId = layers[0].id;
+    const getSelected = () => layers.find(l => l.id === selectedId) || layers[0];
+
+    const cssFont = (fam) => fam === 'TimesRoman' ? 'Georgia, serif' : fam === 'Courier' ? '"JetBrains Mono", monospace' : 'Inter, Helvetica, sans-serif';
+
+    const drawLiveOverlay = () => {
+      const ov = main.querySelector('#wm-overlay-canvas');
+      if (!ov) return;
+      const ctx = ov.getContext('2d');
+      const w = ov.width, h = ov.height;
+      const ptScale = w / Math.max(1, basePageW);
+      ctx.clearRect(0, 0, w, h);
+
+      for (const layer of layers) {
+        if (!layer.visible) continue;
+        const targets = new Set(parsePageRanges(layer.pageRange || 'all', Math.max(1, totalPages)));
+        if (!targets.has(currentPage - 1)) continue;
+
+        ctx.save();
+        ctx.globalAlpha = layer.opacity ?? 0.28;
+        const rad = ((layer.rotation ?? -45) * Math.PI) / 180;
+        const layout = layer.layout || 'center';
+
+        if (layer.kind === 'image' && layer.imageDataUrl) {
+          const img = imgCache.get(layer.imageDataUrl);
+          if (img) {
+            const iw = w * Math.max(0.05, Math.min(1, layer.imageScale ?? 0.35));
+            const ih = iw * (img.naturalHeight / Math.max(1, img.naturalWidth));
+            if (layout === 'tile') {
+              for (let x = 20 * ptScale; x < w; x += iw * 1.45) {
+                for (let y = 20 * ptScale; y < h; y += ih * 1.55) {
+                  ctx.save(); ctx.translate(x + iw / 2, y + ih / 2); ctx.rotate(-rad); ctx.drawImage(img, -iw / 2, -ih / 2, iw, ih); ctx.restore();
+                }
+              }
+            } else {
+              let cx = w / 2, cy = h / 2;
+              const pad = 32 * ptScale;
+              if (layout === 'custom') { cx = (layer.posX ?? 0.5) * w; cy = (layer.posY ?? 0.5) * h; }
+              else if (layout === 'top-left') { cx = pad + iw / 2; cy = pad + ih / 2; }
+              else if (layout === 'top-right') { cx = w - pad - iw / 2; cy = pad + ih / 2; }
+              else if (layout === 'bottom-left') { cx = pad + iw / 2; cy = h - pad - ih / 2; }
+              else if (layout === 'bottom-right') { cx = w - pad - iw / 2; cy = h - pad - ih / 2; }
+              ctx.translate(cx, cy);
+              if (layout === 'center' || layout === 'custom') ctx.rotate(-rad);
+              ctx.drawImage(img, -iw / 2, -ih / 2, iw, ih);
+            }
+          }
+        } else if (layer.kind === 'text' && layer.text) {
+          const pxSize = Math.max(8, (layer.fontSize || 48) * ptScale);
+          ctx.font = `${layer.bold !== false ? '700' : '400'} ${pxSize}px ${cssFont(layer.fontFamily)}`;
+          ctx.fillStyle = layer.color || '#ef4444';
+          ctx.textBaseline = 'middle';
+          ctx.textAlign = 'center';
+          const tw = ctx.measureText(layer.text).width;
+          if (layout === 'tile') {
+            const stepX = Math.max(160 * ptScale, tw + 80 * ptScale);
+            const stepY = Math.max(120 * ptScale, pxSize + 100 * ptScale);
+            for (let x = 0; x < w + stepX; x += stepX) {
+              for (let y = 0; y < h + stepY; y += stepY) {
+                ctx.save(); ctx.translate(x, y); ctx.rotate(-rad); ctx.fillText(layer.text, 0, 0); ctx.restore();
+              }
+            }
+          } else {
+            let cx = w / 2, cy = h / 2;
+            const pad = 36 * ptScale;
+            if (layout === 'custom') { cx = (layer.posX ?? 0.5) * w; cy = (layer.posY ?? 0.5) * h; }
+            else if (layout === 'top-left') { cx = pad + tw / 2; cy = pad + pxSize / 2; }
+            else if (layout === 'top-right') { cx = w - pad - tw / 2; cy = pad + pxSize / 2; }
+            else if (layout === 'bottom-left') { cx = pad + tw / 2; cy = h - pad - pxSize / 2; }
+            else if (layout === 'bottom-right') { cx = w - pad - tw / 2; cy = h - pad - pxSize / 2; }
+            ctx.translate(cx, cy);
+            if (layout === 'center' || layout === 'custom') ctx.rotate(-rad);
+            ctx.fillText(layer.text, 0, 0);
+          }
+        }
+        ctx.restore();
+      }
+    };
+
+    const renderPage = async (dir = 0) => {
+      if (!pdfDoc) return;
+      const baseCanvas = main.querySelector('#wm-base-canvas');
+      const ovCanvas = main.querySelector('#wm-overlay-canvas');
+      const stack = main.querySelector('#wm-stack');
+      if (!baseCanvas || !ovCanvas) return;
+
+      const page = await pdfDoc.getPage(currentPage);
+      const ptVp = page.getViewport({ scale: 1.0 });
+      basePageW = ptVp.width; basePageH = ptVp.height;
+      const fitScale = Math.min(1.25, 580 / Math.max(1, ptVp.width));
+      const vp = page.getViewport({ scale: fitScale });
+      baseCanvas.width = ovCanvas.width = Math.round(vp.width);
+      baseCanvas.height = ovCanvas.height = Math.round(vp.height);
+      const bctx = baseCanvas.getContext('2d');
+      bctx.fillStyle = '#FFFFFF';
+      bctx.fillRect(0, 0, baseCanvas.width, baseCanvas.height);
+      await page.render({ canvasContext: bctx, viewport: vp }).promise;
+
+      main.querySelector('#wm-page-label').textContent = `${currentPage} / ${totalPages}`;
+      drawLiveOverlay();
+      if (stack && dir !== 0) {
+        stack.classList.remove('page-anim-next', 'page-anim-prev');
+        void stack.offsetWidth;
+        stack.classList.add(dir > 0 ? 'page-anim-next' : 'page-anim-prev');
+      }
+    };
+
+    const renderLayerList = () => {
+      const box = panel.querySelector('#wm-layers-list');
+      if (!box) return;
+      box.innerHTML = '';
+      layers.forEach((l, idx) => {
+        const row = document.createElement('div');
+        row.className = `layer-row ${l.id === selectedId ? 'active' : ''} ${!l.visible ? 'is-hidden' : ''}`;
+        const label = l.kind === 'image' ? `🖼  ${l.imageFile ? l.imageFile.name : `Logo #${idx + 1}`}` : `T  ${(l.text || '(empty)').slice(0, 20)}`;
+        row.innerHTML = `
+          <span class="layer-swatch" style="background:${l.kind === 'image' ? '#2563eb' : escapeHtml(l.color)};"></span>
+          <span class="layer-name" title="${escapeHtml(label)}">${escapeHtml(label)}</span>
+          <div class="layer-btns">
+            <button type="button" class="layer-icon-btn" data-a="vis">${l.visible ? '👁' : '◌'}</button>
+            <button type="button" class="layer-icon-btn danger" data-a="del" ${layers.length <= 1 ? 'disabled' : ''}>✕</button>
+          </div>
+        `;
+        row.addEventListener('click', (e) => {
+          if (e.target.closest('button')) return;
+          selectedId = l.id;
+          syncPanelToLayer();
+          renderLayerList();
+        });
+        row.querySelector('[data-a="vis"]').addEventListener('click', () => { l.visible = !l.visible; renderLayerList(); drawLiveOverlay(); });
+        row.querySelector('[data-a="del"]').addEventListener('click', () => {
+          if (layers.length <= 1) return;
+          layers = layers.filter(x => x.id !== l.id);
+          if (selectedId === l.id) selectedId = layers[0].id;
+          renderLayerList(); syncPanelToLayer(); drawLiveOverlay();
+        });
+        box.appendChild(row);
+      });
+    };
+
+    const syncPanelToLayer = () => {
+      const l = getSelected();
+      if (!l) return;
+      panel.querySelectorAll('[data-wmk]').forEach(b => b.classList.toggle('active', b.dataset.wmk === l.kind));
+      panel.querySelector('#wm-t').classList.toggle('hidden', l.kind !== 'text');
+      panel.querySelector('#wm-i').classList.toggle('hidden', l.kind !== 'image');
+      panel.querySelector('#wm-text').value = l.text || '';
+      panel.querySelector('#wm-font').value = l.fontFamily || 'Helvetica';
+      panel.querySelector('#wm-bold').checked = l.bold !== false;
+      panel.querySelector('#wm-fs').value = l.fontSize || 48;
+      panel.querySelector('#wm-fs-v').textContent = l.fontSize || 48;
+      panel.querySelector('#wm-col').value = l.color || '#ef4444';
+      panel.querySelector('#wm-sc').value = Math.round((l.imageScale ?? 0.35) * 100);
+      panel.querySelector('#wm-sc-v').textContent = `${Math.round((l.imageScale ?? 0.35) * 100)}%`;
+      panel.querySelector('#wm-op').value = Math.round((l.opacity ?? 0.28) * 100);
+      panel.querySelector('#wm-op-v').textContent = `${Math.round((l.opacity ?? 0.28) * 100)}%`;
+      panel.querySelector('#wm-ang').value = l.rotation ?? -45;
+      panel.querySelector('#wm-ang-v').textContent = `${l.rotation ?? -45}°`;
+      panel.querySelector('#wm-layout').value = l.layout || 'center';
+      panel.querySelector('#wm-pages').value = l.pageRange || 'all';
+    };
 
     const loadFile = async (file) => {
       if (detectFileType(file) !== 'pdf') return showToast('PDF only.', 'warning');
       sourceFile = file;
-      const doc = await pdf.loadPdfJsDoc(file);
-      const { canvas } = await pdf.renderPdfPageToCanvas(doc, 1, { scale: 0.72 });
-      const url = canvas.toDataURL('image/jpeg', 0.8);
-      await doc.destroy?.();
-      main.innerHTML = `<div class="file-pill-bar"><strong>${escapeHtml(file.name)} (${formatBytes(file.size)})</strong><button type="button" class="btn btn-secondary btn-xs" id="wm-ch">Change</button></div>
-        <div style="display:flex;justify-content:center;background:var(--bg-subtle);padding:18px;border-radius:var(--radius-md);"><img src="${url}" style="max-height:400px;max-width:100%;border-radius:6px;box-shadow:var(--shadow-md);"></div>`;
-      main.querySelector('#wm-ch').addEventListener('click', () => { sourceFile = null; results.innerHTML = ''; renderEmpty(); panel.querySelector('#wm-run').disabled = true; });
+      pdfDoc?.destroy?.();
+      pdfDoc = await pdf.loadPdfJsDoc(file);
+      totalPages = pdfDoc.numPages;
+      currentPage = 1;
+
+      main.innerHTML = `
+        <div class="editor-shell">
+          <div class="file-pill-bar" style="margin-bottom:0;">
+            <strong>${escapeHtml(file.name)} · ${totalPages}p</strong>
+            <button type="button" class="btn btn-secondary btn-xs" id="wm-ch">Change</button>
+          </div>
+          <div class="editor-stage-wrap" style="min-height:420px;">
+            <div class="editor-canvas-stack" id="wm-stack">
+              <canvas id="wm-base-canvas"></canvas>
+              <canvas id="wm-overlay-canvas" style="position:absolute;inset:0;cursor:move;touch-action:none;"></canvas>
+            </div>
+          </div>
+          <div class="editor-pager">
+            <div class="toolbar-group">
+              <button type="button" class="btn btn-secondary btn-xs" id="wm-prev">← Prev</button>
+              <span id="wm-page-label" style="font-size:0.84rem;font-weight:700;padding:0 6px;">1 / ${totalPages}</span>
+              <button type="button" class="btn btn-secondary btn-xs" id="wm-next">Next →</button>
+            </div>
+            <span style="font-size:0.76rem;color:var(--text-tertiary);">Drag preview to position layer</span>
+          </div>
+        </div>
+      `;
+
+      // Drag directly on preview canvas to move selected watermark smoothly
+      const ov = main.querySelector('#wm-overlay-canvas');
+      let dragging = false;
+      const moveTo = (e) => {
+        const rect = ov.getBoundingClientRect();
+        const cx = e.touches ? e.touches[0].clientX : e.clientX;
+        const cy = e.touches ? e.touches[0].clientY : e.clientY;
+        const l = getSelected();
+        if (!l) return;
+        l.layout = 'custom';
+        l.posX = Math.max(0.05, Math.min(0.95, (cx - rect.left) / rect.width));
+        l.posY = Math.max(0.05, Math.min(0.95, (cy - rect.top) / rect.height));
+        panel.querySelector('#wm-layout').value = 'custom';
+        drawLiveOverlay();
+      };
+      ov.addEventListener('mousedown', e => { dragging = true; moveTo(e); });
+      ov.addEventListener('mousemove', e => { if (dragging) moveTo(e); });
+      global.addEventListener('mouseup', () => { dragging = false; });
+      ov.addEventListener('touchstart', e => { e.preventDefault(); dragging = true; moveTo(e); }, { passive: false });
+      ov.addEventListener('touchmove', e => { if (dragging) { e.preventDefault(); moveTo(e); } }, { passive: false });
+      ov.addEventListener('touchend', () => { dragging = false; });
+
+      main.querySelector('#wm-prev').addEventListener('click', () => { if (currentPage > 1) { currentPage--; renderPage(-1); } });
+      main.querySelector('#wm-next').addEventListener('click', () => { if (currentPage < totalPages) { currentPage++; renderPage(1); } });
+      main.querySelector('#wm-ch').addEventListener('click', () => { sourceFile = null; pdfDoc?.destroy?.(); pdfDoc = null; results.innerHTML = ''; renderEmpty(); panel.querySelector('#wm-run').disabled = true; });
       panel.querySelector('#wm-run').disabled = false;
+      await renderPage(0);
     };
-    const renderEmpty = () => ui.renderDropZone(main, { title: 'Drop a PDF', desc: 'Text or Logo Watermark', accept: '.pdf', id: 'wm-drop' }, f => loadFile(f[0]));
+
+    const renderEmpty = () => ui.renderDropZone(main, { title: 'Drop a PDF', desc: 'Live multi-layer text & logo watermarks', accept: '.pdf', id: 'wm-drop' }, f => loadFile(f[0]));
 
     panel.innerHTML = `
-      <h3 class="panel-title">Watermark</h3>
-      <div class="seg-group" style="margin-bottom:12px;">
+      <h3 class="panel-title">
+        <span>Layers</span>
+        <div class="toolbar-group">
+          <button type="button" class="btn btn-secondary btn-xs" id="wm-add-text">+ Text</button>
+          <button type="button" class="btn btn-secondary btn-xs" id="wm-add-img">+ Logo</button>
+        </div>
+      </h3>
+      <div class="layers-list" id="wm-layers-list" style="margin-bottom:13px;"></div>
+      <div class="seg-group" style="margin-bottom:11px;">
         <button type="button" class="seg-btn active" data-wmk="text">Text</button>
         <button type="button" class="seg-btn" data-wmk="image">Logo</button>
       </div>
-      <div id="wm-t"><div class="field"><input type="text" class="input" id="wm-text" value="CONFIDENTIAL"></div>
-        <div class="row-2"><div class="field"><label class="field-label">Size <span class="range-value" id="wm-fs-v">52</span></label><input type="range" class="range" id="wm-fs" min="16" max="120" value="52"></div>
-        <div class="field"><label class="field-label">Color</label><input type="color" class="input" id="wm-col" value="#ef4444" style="padding:3px;height:38px;"></div></div>
+      <div id="wm-t">
+        <div class="field"><input type="text" class="input" id="wm-text" placeholder="Watermark text…"></div>
+        <div class="row-2">
+          <div class="field"><label class="field-label">Font</label>
+            <select class="select" id="wm-font"><option value="Helvetica">Sans</option><option value="TimesRoman">Serif</option><option value="Courier">Mono</option></select>
+          </div>
+          <div class="field"><label class="field-label">Color</label><input type="color" class="input" id="wm-col" value="#ef4444" style="padding:3px;height:38px;"></div>
+        </div>
+        <div class="row-2">
+          <div class="field"><label class="field-label">Size <span class="range-value" id="wm-fs-v">48</span></label><input type="range" class="range" id="wm-fs" min="12" max="120" value="48"></div>
+          <div class="field" style="padding-top:20px;"><label class="checkbox-row"><input type="checkbox" id="wm-bold" checked><span>Bold</span></label></div>
+        </div>
       </div>
-      <div id="wm-i" class="hidden"><div class="field"><input type="file" class="input" id="wm-img-file" accept="image/*"></div>
+      <div id="wm-i" class="hidden">
+        <div class="field"><input type="file" class="input" id="wm-img-file" accept="image/*"></div>
         <div class="field"><label class="field-label">Scale <span class="range-value" id="wm-sc-v">35%</span></label><input type="range" class="range" id="wm-sc" min="10" max="90" value="35"></div>
       </div>
       <div class="row-2">
-        <div class="field"><label class="field-label">Opacity <span class="range-value" id="wm-op-v">25%</span></label><input type="range" class="range" id="wm-op" min="5" max="100" value="25"></div>
+        <div class="field"><label class="field-label">Opacity <span class="range-value" id="wm-op-v">28%</span></label><input type="range" class="range" id="wm-op" min="5" max="100" value="28"></div>
         <div class="field"><label class="field-label">Angle <span class="range-value" id="wm-ang-v">-45°</span></label><input type="range" class="range" id="wm-ang" min="-90" max="90" value="-45"></div>
       </div>
       <div class="row-2">
-        <div class="field"><label class="field-label">Layout</label><select class="select" id="wm-layout"><option value="center">Center</option><option value="tile">Tiled</option><option value="top-left">Top Left</option><option value="top-right">Top Right</option><option value="bottom-left">Bottom Left</option><option value="bottom-right">Bottom Right</option></select></div>
+        <div class="field"><label class="field-label">Position</label>
+          <select class="select" id="wm-layout">
+            <option value="center">Center</option>
+            <option value="tile">Tiled</option>
+            <option value="custom">Custom (Drag)</option>
+            <option value="top-left">Top Left</option>
+            <option value="top-right">Top Right</option>
+            <option value="bottom-left">Bottom Left</option>
+            <option value="bottom-right">Bottom Right</option>
+          </select>
+        </div>
         <div class="field"><label class="field-label">Pages</label><input class="input" id="wm-pages" value="all"></div>
       </div>
-      <button type="button" class="btn btn-primary btn-lg btn-block" id="wm-run" disabled>Apply Watermark</button>
+      <button type="button" class="btn btn-primary btn-lg btn-block" id="wm-run" disabled>Apply Watermarks</button>
     `;
 
+    panel.querySelector('#wm-add-text').addEventListener('click', () => {
+      const nl = makeTextLayer(layers.length + 1);
+      nl.posY = Math.min(0.85, 0.25 + (layers.length % 4) * 0.18);
+      nl.layout = 'custom';
+      layers.push(nl); selectedId = nl.id;
+      renderLayerList(); syncPanelToLayer(); drawLiveOverlay();
+    });
+    panel.querySelector('#wm-add-img').addEventListener('click', () => {
+      const nl = makeImageLayer();
+      layers.push(nl); selectedId = nl.id;
+      renderLayerList(); syncPanelToLayer(); drawLiveOverlay();
+    });
+
     panel.querySelectorAll('[data-wmk]').forEach(b => b.addEventListener('click', () => {
-      panel.querySelectorAll('[data-wmk]').forEach(x => x.classList.remove('active')); b.classList.add('active'); kind = b.dataset.wmk;
-      panel.querySelector('#wm-t').classList.toggle('hidden', kind !== 'text');
-      panel.querySelector('#wm-i').classList.toggle('hidden', kind !== 'image');
+      const l = getSelected(); if (!l) return;
+      l.kind = b.dataset.wmk;
+      syncPanelToLayer(); renderLayerList(); drawLiveOverlay();
     }));
-    panel.querySelector('#wm-img-file').addEventListener('change', e => { wmImgFile = e.target.files?.[0] || null; });
-    panel.querySelector('#wm-fs').addEventListener('input', e => panel.querySelector('#wm-fs-v').textContent = e.target.value);
-    panel.querySelector('#wm-sc').addEventListener('input', e => panel.querySelector('#wm-sc-v').textContent = `${e.target.value}%`);
-    panel.querySelector('#wm-op').addEventListener('input', e => panel.querySelector('#wm-op-v').textContent = `${e.target.value}%`);
-    panel.querySelector('#wm-ang').addEventListener('input', e => panel.querySelector('#wm-ang-v').textContent = `${e.target.value}°`);
+    panel.querySelector('#wm-text').addEventListener('input', e => { const l = getSelected(); if (l) { l.text = e.target.value; renderLayerList(); drawLiveOverlay(); } });
+    panel.querySelector('#wm-font').addEventListener('change', e => { const l = getSelected(); if (l) { l.fontFamily = e.target.value; drawLiveOverlay(); } });
+    panel.querySelector('#wm-bold').addEventListener('change', e => { const l = getSelected(); if (l) { l.bold = e.target.checked; drawLiveOverlay(); } });
+    panel.querySelector('#wm-col').addEventListener('input', e => { const l = getSelected(); if (l) { l.color = e.target.value; renderLayerList(); drawLiveOverlay(); } });
+    panel.querySelector('#wm-fs').addEventListener('input', e => { const l = getSelected(); const v = parseInt(e.target.value, 10); panel.querySelector('#wm-fs-v').textContent = v; if (l) { l.fontSize = v; drawLiveOverlay(); } });
+    panel.querySelector('#wm-sc').addEventListener('input', e => { const l = getSelected(); const v = parseInt(e.target.value, 10); panel.querySelector('#wm-sc-v').textContent = `${v}%`; if (l) { l.imageScale = v / 100; drawLiveOverlay(); } });
+    panel.querySelector('#wm-op').addEventListener('input', e => { const l = getSelected(); const v = parseInt(e.target.value, 10); panel.querySelector('#wm-op-v').textContent = `${v}%`; if (l) { l.opacity = v / 100; drawLiveOverlay(); } });
+    panel.querySelector('#wm-ang').addEventListener('input', e => { const l = getSelected(); const v = parseInt(e.target.value, 10); panel.querySelector('#wm-ang-v').textContent = `${v}°`; if (l) { l.rotation = v; drawLiveOverlay(); } });
+    panel.querySelector('#wm-layout').addEventListener('change', e => { const l = getSelected(); if (l) { l.layout = e.target.value; drawLiveOverlay(); } });
+    panel.querySelector('#wm-pages').addEventListener('input', e => { const l = getSelected(); if (l) { l.pageRange = e.target.value; drawLiveOverlay(); } });
+    panel.querySelector('#wm-img-file').addEventListener('change', e => {
+      const f = e.target.files?.[0]; const l = getSelected();
+      if (!f || !l) return;
+      l.imageFile = f;
+      const r = new FileReader();
+      r.onload = () => {
+        l.imageDataUrl = r.result;
+        const img = new Image();
+        img.onload = () => { imgCache.set(l.imageDataUrl, img); renderLayerList(); drawLiveOverlay(); };
+        img.src = l.imageDataUrl;
+      };
+      r.readAsDataURL(f);
+      e.target.value = '';
+    });
+
     panel.querySelector('#wm-run').addEventListener('click', async () => {
       if (!sourceFile) return;
-      if (kind === 'image' && !wmImgFile) return showToast('Select a logo image.', 'warning');
       const btn = panel.querySelector('#wm-run'); btn.disabled = true;
       const tracker = ui.createProgressTracker(progress);
       try {
-        const blob = await pdf.addWatermark(sourceFile, { kind, text: panel.querySelector('#wm-text').value, imageFile: wmImgFile, fontSize: parseInt(panel.querySelector('#wm-fs').value, 10), color: panel.querySelector('#wm-col').value, opacity: parseInt(panel.querySelector('#wm-op').value, 10) / 100, rotation: parseInt(panel.querySelector('#wm-ang').value, 10), layout: panel.querySelector('#wm-layout').value, pageRange: panel.querySelector('#wm-pages').value, imageScale: parseInt(panel.querySelector('#wm-sc').value, 10) / 100 }, (c, t, m) => tracker.update(c, t, m));
+        const blob = await pdf.addWatermark(sourceFile, { layers }, (c, t, m) => tracker.update(c, t, m));
         tracker.done('Done'); setTimeout(() => tracker.remove(), 650);
-        ui.renderResultsCenter(results, { headline: 'Watermarked PDF', defaultSuffix: '_watermarked', outputs: [{ originalName: sourceFile.name, ext: 'pdf', blob, originalSize: sourceFile.size }], onChainTool });
+        ui.renderResultsCenter(results, { headline: 'Watermarked PDF', defaultSuffix: '_watermarked', outputs: [{ originalName: sourceFile.name, ext: 'pdf', blob, originalSize: sourceFile.size, note: `${layers.filter(l => l.visible).length} layer${layers.filter(l => l.visible).length > 1 ? 's' : ''}` }], onChainTool });
       } catch (err) { tracker.remove(); showToast(err.message, 'error'); }
       finally { btn.disabled = false; }
     });
-    renderEmpty(); if (initialFiles.length) loadFile(initialFiles[0]);
+
+    renderLayerList();
+    syncPanelToLayer();
+    renderEmpty();
+    if (initialFiles.length) loadFile(initialFiles[0]);
+    return () => pdfDoc?.destroy?.();
   }
 
   function mountPageNumbers(root, { initialFiles = [], onChainTool }) {
@@ -951,52 +1389,357 @@
 
   function mountCropResizePdf(root, { initialFiles = [], onChainTool }) {
     const { main, panel, progress, results } = makeTwoCol(root);
-    let sourceFile = null, action = 'resize';
+    let sourceFile = null, pdfDoc = null, currentPage = 1, totalPages = 0;
+    let action = 'crop', pageMode = 'all';
+    let pageWpt = 595.28, pageHpt = 841.89;
+    // Normalized crop box [0..1] in display coordinates
+    let crop = { left: 0.05, top: 0.05, right: 0.05, bottom: 0.05 };
+
+    const clampCrop = () => {
+      crop.left = Math.max(0, Math.min(0.85, crop.left));
+      crop.right = Math.max(0, Math.min(0.85 - crop.left, crop.right));
+      crop.top = Math.max(0, Math.min(0.85, crop.top));
+      crop.bottom = Math.max(0, Math.min(0.85 - crop.top, crop.bottom));
+    };
+
+    const syncInputsFromCrop = () => {
+      panel.querySelector('#cr-top').value = Math.round(crop.top * pageHpt);
+      panel.querySelector('#cr-bot').value = Math.round(crop.bottom * pageHpt);
+      panel.querySelector('#cr-left').value = Math.round(crop.left * pageWpt);
+      panel.querySelector('#cr-right').value = Math.round(crop.right * pageWpt);
+      const dimEl = main.querySelector('#cr-dim-label');
+      if (dimEl) {
+        const kw = Math.max(1, Math.round((1 - crop.left - crop.right) * pageWpt));
+        const kh = Math.max(1, Math.round((1 - crop.top - crop.bottom) * pageHpt));
+        dimEl.textContent = action === 'crop' ? `Keep: ${kw} × ${kh} pt` : `Original: ${Math.round(pageWpt)} × ${Math.round(pageHpt)} pt`;
+      }
+    };
+
+    const drawCropOverlay = () => {
+      const ov = main.querySelector('#cr-overlay-canvas');
+      if (!ov) return;
+      const ctx = ov.getContext('2d');
+      const w = ov.width, h = ov.height;
+      ctx.clearRect(0, 0, w, h);
+
+      // Check whether currentPage is affected by selected page mode
+      const targetStr = resolvePageRangeString();
+      const targets = new Set(parsePageRanges(targetStr, Math.max(1, totalPages)));
+      const isAffected = targets.has(currentPage - 1);
+
+      const statusBadge = main.querySelector('#cr-page-status');
+      if (statusBadge) {
+        statusBadge.textContent = isAffected ? 'Will be modified' : 'Unchanged (not in selection)';
+        statusBadge.className = `savings-badge ${isAffected ? '' : 'warn'}`;
+      }
+
+      if (action !== 'crop') return;
+
+      const x = crop.left * w;
+      const y = crop.top * h;
+      const cw = (1 - crop.left - crop.right) * w;
+      const ch = (1 - crop.top - crop.bottom) * h;
+
+      // Darken excluded margins outside crop box
+      ctx.save();
+      ctx.fillStyle = isAffected ? 'rgba(11, 18, 32, 0.52)' : 'rgba(100, 116, 139, 0.28)';
+      ctx.fillRect(0, 0, w, y);
+      ctx.fillRect(0, y + ch, w, h - (y + ch));
+      ctx.fillRect(0, y, x, ch);
+      ctx.fillRect(x + cw, y, w - (x + cw), ch);
+
+      // Rule-of-thirds grid inside crop box
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+      ctx.lineWidth = 1;
+      for (let i = 1; i <= 2; i++) {
+        ctx.beginPath(); ctx.moveTo(x + (cw * i) / 3, y); ctx.lineTo(x + (cw * i) / 3, y + ch); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(x, y + (ch * i) / 3); ctx.lineTo(x + cw, y + (ch * i) / 3); ctx.stroke();
+      }
+
+      // Crisp border
+      ctx.strokeStyle = isAffected ? '#2563eb' : '#94a3b8';
+      ctx.lineWidth = 2.2;
+      ctx.strokeRect(x, y, cw, ch);
+
+      // 8 draggable handles (4 corners + 4 mid-edges)
+      const handles = [
+        [x, y], [x + cw / 2, y], [x + cw, y],
+        [x + cw, y + ch / 2], [x + cw, y + ch],
+        [x + cw / 2, y + ch], [x, y + ch], [x, y + ch / 2]
+      ];
+      handles.forEach(([hx, hy]) => {
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = isAffected ? '#2563eb' : '#64748b';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(hx, hy, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      });
+      ctx.restore();
+    };
+
+    const resolvePageRangeString = () => {
+      if (pageMode === 'current') return String(currentPage);
+      if (pageMode === 'odd') return 'odd';
+      if (pageMode === 'even') return 'even';
+      if (pageMode === 'custom') return panel.querySelector('#cr-custom-pages').value.trim() || 'all';
+      return 'all';
+    };
+
+    const renderPage = async (dir = 0) => {
+      if (!pdfDoc) return;
+      const baseCanvas = main.querySelector('#cr-base-canvas');
+      const ovCanvas = main.querySelector('#cr-overlay-canvas');
+      const stack = main.querySelector('#cr-stack');
+      if (!baseCanvas || !ovCanvas) return;
+
+      const page = await pdfDoc.getPage(currentPage);
+      const ptVp = page.getViewport({ scale: 1.0 });
+      pageWpt = ptVp.width; pageHpt = ptVp.height;
+      const fitScale = Math.min(1.25, 580 / Math.max(1, ptVp.width));
+      const vp = page.getViewport({ scale: fitScale });
+      baseCanvas.width = ovCanvas.width = Math.round(vp.width);
+      baseCanvas.height = ovCanvas.height = Math.round(vp.height);
+
+      const bctx = baseCanvas.getContext('2d');
+      bctx.fillStyle = '#FFFFFF';
+      bctx.fillRect(0, 0, baseCanvas.width, baseCanvas.height);
+      await page.render({ canvasContext: bctx, viewport: vp }).promise;
+
+      main.querySelector('#cr-page-label').textContent = `${currentPage} / ${totalPages}`;
+      const curOpt = panel.querySelector('#cr-page-mode option[value="current"]');
+      if (curOpt) curOpt.textContent = `Current page (${currentPage})`;
+      syncInputsFromCrop();
+      drawCropOverlay();
+
+      if (stack && dir !== 0) {
+        stack.classList.remove('page-anim-next', 'page-anim-prev');
+        void stack.offsetWidth;
+        stack.classList.add(dir > 0 ? 'page-anim-next' : 'page-anim-prev');
+      }
+    };
+
     const loadFile = async (file) => {
       if (detectFileType(file) !== 'pdf') return showToast('PDF only.', 'warning');
       sourceFile = file;
-      const cnt = await pdf.getPdfPageCount(file);
-      main.innerHTML = `<div class="file-pill-bar"><strong>${escapeHtml(file.name)} · ${cnt}p</strong><button type="button" class="btn btn-secondary btn-xs" id="cr-ch">Change</button></div>`;
-      main.querySelector('#cr-ch').addEventListener('click', () => { sourceFile = null; results.innerHTML = ''; renderEmpty(); panel.querySelector('#cr-run').disabled = true; });
+      pdfDoc?.destroy?.();
+      pdfDoc = await pdf.loadPdfJsDoc(file);
+      totalPages = pdfDoc.numPages;
+      currentPage = 1;
+      crop = { left: 0.05, top: 0.05, right: 0.05, bottom: 0.05 };
+
+      main.innerHTML = `
+        <div class="editor-shell">
+          <div class="file-pill-bar" style="margin-bottom:0;">
+            <div class="toolbar-group">
+              <strong>${escapeHtml(file.name)} · ${totalPages}p</strong>
+              <span class="savings-badge" id="cr-page-status">Will be modified</span>
+            </div>
+            <div class="toolbar-group">
+              <button type="button" class="btn btn-secondary btn-xs" id="cr-reset">Reset Crop</button>
+              <button type="button" class="btn btn-secondary btn-xs" id="cr-ch">Change</button>
+            </div>
+          </div>
+          <div class="editor-stage-wrap" style="min-height:420px;">
+            <div class="editor-canvas-stack" id="cr-stack">
+              <canvas id="cr-base-canvas"></canvas>
+              <canvas id="cr-overlay-canvas" style="position:absolute;inset:0;touch-action:none;"></canvas>
+            </div>
+          </div>
+          <div class="editor-pager">
+            <div class="toolbar-group">
+              <button type="button" class="btn btn-secondary btn-xs" id="cr-prev">← Prev</button>
+              <span id="cr-page-label" style="font-size:0.84rem;font-weight:700;padding:0 6px;">1 / ${totalPages}</span>
+              <button type="button" class="btn btn-secondary btn-xs" id="cr-next">Next →</button>
+            </div>
+            <span id="cr-dim-label" style="font-family:var(--font-mono);font-size:0.78rem;color:var(--text-secondary);"></span>
+          </div>
+        </div>
+      `;
+
+      // Interactive drag-to-crop on overlay canvas
+      const ov = main.querySelector('#cr-overlay-canvas');
+      let dragHandle = null, startPos = null, origCrop = null;
+
+      const getPos = (e) => {
+        const r = ov.getBoundingClientRect();
+        const cx = e.touches ? e.touches[0].clientX : e.clientX;
+        const cy = e.touches ? e.touches[0].clientY : e.clientY;
+        return { x: Math.max(0, Math.min(1, (cx - r.left) / r.width)), y: Math.max(0, Math.min(1, (cy - r.top) / r.height)) };
+      };
+
+      const detectHandle = (p) => {
+        if (action !== 'crop') return null;
+        const tol = 0.035;
+        const l = crop.left, r = 1 - crop.right, t = crop.top, b = 1 - crop.bottom;
+        const nearL = Math.abs(p.x - l) < tol, nearR = Math.abs(p.x - r) < tol;
+        const nearT = Math.abs(p.y - t) < tol, nearB = Math.abs(p.y - b) < tol;
+        if (nearL && nearT) return 'nw';
+        if (nearR && nearT) return 'ne';
+        if (nearR && nearB) return 'se';
+        if (nearL && nearB) return 'sw';
+        if (nearT && p.x > l && p.x < r) return 'n';
+        if (nearB && p.x > l && p.x < r) return 's';
+        if (nearL && p.y > t && p.y < b) return 'w';
+        if (nearR && p.y > t && p.y < b) return 'e';
+        if (p.x > l && p.x < r && p.y > t && p.y < b) return 'move';
+        return null;
+      };
+
+      const cursorMap = { nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize', move: 'move' };
+
+      const onDown = (e) => {
+        if (action !== 'crop') return;
+        const p = getPos(e);
+        const hdl = detectHandle(p);
+        if (!hdl) return;
+        e.preventDefault();
+        dragHandle = hdl; startPos = p; origCrop = { ...crop };
+      };
+      const onMove = (e) => {
+        const p = getPos(e);
+        if (!dragHandle) {
+          const hdl = detectHandle(p);
+          ov.style.cursor = hdl ? cursorMap[hdl] : 'default';
+          return;
+        }
+        e.preventDefault();
+        const dx = p.x - startPos.x, dy = p.y - startPos.y;
+        const minBox = 0.1;
+        if (dragHandle === 'move') {
+          const bw = 1 - origCrop.left - origCrop.right;
+          const bh = 1 - origCrop.top - origCrop.bottom;
+          const nl = Math.max(0, Math.min(1 - bw, origCrop.left + dx));
+          const nt = Math.max(0, Math.min(1 - bh, origCrop.top + dy));
+          crop.left = nl; crop.right = 1 - nl - bw;
+          crop.top = nt; crop.bottom = 1 - nt - bh;
+        } else {
+          if (dragHandle.includes('w')) crop.left = Math.max(0, Math.min(1 - origCrop.right - minBox, origCrop.left + dx));
+          if (dragHandle.includes('e')) crop.right = Math.max(0, Math.min(1 - origCrop.left - minBox, origCrop.right - dx));
+          if (dragHandle.includes('n')) crop.top = Math.max(0, Math.min(1 - origCrop.bottom - minBox, origCrop.top + dy));
+          if (dragHandle.includes('s')) crop.bottom = Math.max(0, Math.min(1 - origCrop.top - minBox, origCrop.bottom - dy));
+        }
+        syncInputsFromCrop();
+        drawCropOverlay();
+      };
+      const onUp = () => { dragHandle = null; };
+
+      ov.addEventListener('mousedown', onDown);
+      global.addEventListener('mousemove', onMove);
+      global.addEventListener('mouseup', onUp);
+      ov.addEventListener('touchstart', onDown, { passive: false });
+      ov.addEventListener('touchmove', onMove, { passive: false });
+      ov.addEventListener('touchend', onUp);
+
+      main.querySelector('#cr-prev').addEventListener('click', () => { if (currentPage > 1) { currentPage--; renderPage(-1); } });
+      main.querySelector('#cr-next').addEventListener('click', () => { if (currentPage < totalPages) { currentPage++; renderPage(1); } });
+      main.querySelector('#cr-reset').addEventListener('click', () => { crop = { left: 0, top: 0, right: 0, bottom: 0 }; syncInputsFromCrop(); drawCropOverlay(); });
+      main.querySelector('#cr-ch').addEventListener('click', () => { sourceFile = null; pdfDoc?.destroy?.(); pdfDoc = null; results.innerHTML = ''; renderEmpty(); panel.querySelector('#cr-run').disabled = true; });
       panel.querySelector('#cr-run').disabled = false;
+      await renderPage(0);
     };
-    const renderEmpty = () => ui.renderDropZone(main, { title: 'Drop a PDF', desc: 'Resize or Trim Margins', accept: '.pdf', id: 'cr-drop' }, f => loadFile(f[0]));
+
+    const renderEmpty = () => ui.renderDropZone(main, { title: 'Drop a PDF to crop', desc: 'Visual interactive crop & paper resize', accept: '.pdf', id: 'cr-drop' }, f => loadFile(f[0]));
 
     panel.innerHTML = `
-      <h3 class="panel-title">Crop / Resize</h3>
-      <div class="seg-group" style="margin-bottom:12px;">
-        <button type="button" class="seg-btn active" data-cra="resize">Paper Size</button>
-        <button type="button" class="seg-btn" data-cra="crop">Trim Margins</button>
+      <h3 class="panel-title">Crop &amp; Resize</h3>
+      <div class="seg-group" style="margin-bottom:13px;">
+        <button type="button" class="seg-btn active" data-cra="crop">Crop Box</button>
+        <button type="button" class="seg-btn" data-cra="resize">Paper Size</button>
       </div>
-      <div id="cr-r"><div class="field"><label class="field-label">Size</label><select class="select" id="cr-size"><option value="a4">A4</option><option value="letter">US Letter</option><option value="legal">Legal</option><option value="a3">A3</option><option value="a5">A5</option></select></div>
+      <div id="cr-c">
+        <div class="row-2">
+          <div class="field"><label class="field-label">Top (pt)</label><input type="number" class="input" id="cr-top" min="0" value="42"></div>
+          <div class="field"><label class="field-label">Bottom (pt)</label><input type="number" class="input" id="cr-bot" min="0" value="42"></div>
+          <div class="field"><label class="field-label">Left (pt)</label><input type="number" class="input" id="cr-left" min="0" value="30"></div>
+          <div class="field"><label class="field-label">Right (pt)</label><input type="number" class="input" id="cr-right" min="0" value="30"></div>
+        </div>
+      </div>
+      <div id="cr-r" class="hidden">
+        <div class="field"><label class="field-label">Size</label><select class="select" id="cr-size"><option value="a4">A4</option><option value="letter">US Letter</option><option value="legal">Legal</option><option value="a3">A3</option><option value="a5">A5</option></select></div>
         <div class="field"><label class="field-label">Orientation</label><select class="select" id="cr-orient"><option value="auto">Auto</option><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select></div>
       </div>
-      <div id="cr-c" class="hidden"><div class="row-2">
-        <div class="field"><label class="field-label">Top (pt)</label><input type="number" class="input" id="cr-top" min="0" value="24"></div>
-        <div class="field"><label class="field-label">Bottom (pt)</label><input type="number" class="input" id="cr-bot" min="0" value="24"></div>
-        <div class="field"><label class="field-label">Left (pt)</label><input type="number" class="input" id="cr-left" min="0" value="24"></div>
-        <div class="field"><label class="field-label">Right (pt)</label><input type="number" class="input" id="cr-right" min="0" value="24"></div>
-      </div></div>
-      <div class="field"><label class="field-label">Pages</label><input class="input" id="cr-pages" value="all"></div>
-      <button type="button" class="btn btn-primary btn-lg btn-block" id="cr-run" disabled>Apply</button>
+      <div class="divider"></div>
+      <div class="field">
+        <label class="field-label">Pages</label>
+        <select class="select" id="cr-page-mode">
+          <option value="all" selected>All pages</option>
+          <option value="current">Current page (1)</option>
+          <option value="odd">Odd pages (1, 3, 5…)</option>
+          <option value="even">Even pages (2, 4, 6…)</option>
+          <option value="custom">Custom</option>
+        </select>
+      </div>
+      <div id="cr-custom-wrap" class="field hidden">
+        <input type="text" class="input" id="cr-custom-pages" placeholder="e.g. 2, 4-6">
+      </div>
+      <button type="button" class="btn btn-primary btn-lg btn-block" id="cr-run" disabled>Apply Crop</button>
     `;
+
     panel.querySelectorAll('[data-cra]').forEach(b => b.addEventListener('click', () => {
-      panel.querySelectorAll('[data-cra]').forEach(x => x.classList.remove('active')); b.classList.add('active'); action = b.dataset.cra;
-      panel.querySelector('#cr-r').classList.toggle('hidden', action !== 'resize');
+      panel.querySelectorAll('[data-cra]').forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+      action = b.dataset.cra;
       panel.querySelector('#cr-c').classList.toggle('hidden', action !== 'crop');
+      panel.querySelector('#cr-r').classList.toggle('hidden', action !== 'resize');
+      panel.querySelector('#cr-run').textContent = action === 'crop' ? 'Apply Crop' : 'Apply Paper Size';
+      syncInputsFromCrop();
+      drawCropOverlay();
     }));
+
+    ['#cr-top', '#cr-bot', '#cr-left', '#cr-right'].forEach(sel => {
+      panel.querySelector(sel).addEventListener('input', () => {
+        crop.top = (parseFloat(panel.querySelector('#cr-top').value) || 0) / Math.max(1, pageHpt);
+        crop.bottom = (parseFloat(panel.querySelector('#cr-bot').value) || 0) / Math.max(1, pageHpt);
+        crop.left = (parseFloat(panel.querySelector('#cr-left').value) || 0) / Math.max(1, pageWpt);
+        crop.right = (parseFloat(panel.querySelector('#cr-right').value) || 0) / Math.max(1, pageWpt);
+        clampCrop();
+        drawCropOverlay();
+      });
+    });
+
+    panel.querySelector('#cr-page-mode').addEventListener('change', e => {
+      pageMode = e.target.value;
+      panel.querySelector('#cr-custom-wrap').classList.toggle('hidden', pageMode !== 'custom');
+      drawCropOverlay();
+    });
+    panel.querySelector('#cr-custom-pages').addEventListener('input', drawCropOverlay);
+
     panel.querySelector('#cr-run').addEventListener('click', async () => {
       if (!sourceFile) return;
+      const pageRange = resolvePageRangeString();
+      if (pageMode === 'custom' && !parsePageRanges(pageRange, totalPages).length) {
+        return showToast('Enter valid page numbers (e.g. 2, 4-6).', 'warning');
+      }
       const btn = panel.querySelector('#cr-run'); btn.disabled = true;
       const tracker = ui.createProgressTracker(progress);
       try {
-        const blob = await pdf.cropAndResizePdf(sourceFile, { action, pageSize: panel.querySelector('#cr-size').value, orientation: panel.querySelector('#cr-orient').value, cropTop: parseFloat(panel.querySelector('#cr-top').value) || 0, cropBottom: parseFloat(panel.querySelector('#cr-bot').value) || 0, cropLeft: parseFloat(panel.querySelector('#cr-left').value) || 0, cropRight: parseFloat(panel.querySelector('#cr-right').value) || 0, pageRange: panel.querySelector('#cr-pages').value }, (c, t, m) => tracker.update(c, t, m));
+        const blob = await pdf.cropAndResizePdf(sourceFile, {
+          action,
+          pageSize: panel.querySelector('#cr-size').value,
+          orientation: panel.querySelector('#cr-orient').value,
+          cropTop: Math.round(crop.top * pageHpt),
+          cropBottom: Math.round(crop.bottom * pageHpt),
+          cropLeft: Math.round(crop.left * pageWpt),
+          cropRight: Math.round(crop.right * pageWpt),
+          pageRange
+        }, (c, t, m) => tracker.update(c, t, m));
         tracker.done('Done'); setTimeout(() => tracker.remove(), 650);
-        ui.renderResultsCenter(results, { headline: action === 'crop' ? 'Cropped PDF' : 'Resized PDF', defaultSuffix: action === 'crop' ? '_cropped' : '_resized', outputs: [{ originalName: sourceFile.name, ext: 'pdf', blob, originalSize: sourceFile.size }], onChainTool });
+        const affectedCnt = parsePageRanges(pageRange, totalPages).length;
+        ui.renderResultsCenter(results, {
+          headline: action === 'crop' ? 'Cropped PDF' : 'Resized PDF',
+          defaultSuffix: action === 'crop' ? '_cropped' : '_resized',
+          outputs: [{ originalName: sourceFile.name, ext: 'pdf', blob, originalSize: sourceFile.size, note: `${affectedCnt} of ${totalPages}p modified` }],
+          onChainTool
+        });
       } catch (err) { tracker.remove(); showToast(err.message, 'error'); }
       finally { btn.disabled = false; }
     });
-    renderEmpty(); if (initialFiles.length) loadFile(initialFiles[0]);
+
+    renderEmpty();
+    if (initialFiles.length) loadFile(initialFiles[0]);
+    return () => pdfDoc?.destroy?.();
   }
 
   function mountMetadataPdf(root, { initialFiles = [], onChainTool }) {

@@ -163,6 +163,7 @@
           <button class="btn btn-secondary btn-xs" data-chain="sign-pdf">Sign</button>
           <button class="btn btn-secondary btn-xs" data-chain="organize-pdf">Organize / Rotate</button>
           <button class="btn btn-secondary btn-xs" data-chain="watermark-pdf">Watermark</button>
+          <button class="btn btn-secondary btn-xs" data-chain="crop-resize-pdf">Crop &amp; Resize</button>
           <button class="btn btn-secondary btn-xs" data-chain="page-numbers">Page Numbers</button>
           <button class="btn btn-secondary btn-xs" data-chain="pdf-to-images">To Images</button>
         ` : `
