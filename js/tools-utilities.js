@@ -234,17 +234,16 @@
           </div>
 
           <div id="dc-bs-box" class="hidden">
-            <div class="field">
+            <div class="field dc-date-field">
               <label class="field-label"><span>BS Date</span><button type="button" class="btn btn-secondary btn-xs" id="dc-today-bs">Today</button></label>
-              <div class="dc-masked-wrap" style="margin-bottom:10px;">
-                <div class="dc-ghost-mask" id="dc-bs-ghost" aria-hidden="true"><span class="dc-ghost-typed"></span><span class="dc-ghost-rem">0000-00-00 BS</span></div>
-                <input type="text" class="dc-masked-input" id="dc-bs-text" value="" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="10" aria-label="BS Date (YYYY-MM-DD)">
+              <div class="dc-masked-wrap has-cal">
+                <div class="dc-masked-inner">
+                  <div class="dc-ghost-mask" id="dc-bs-ghost" aria-hidden="true"><span class="dc-ghost-typed"></span><span class="dc-ghost-rem">0000-00-00 BS</span></div>
+                  <input type="text" class="dc-masked-input" id="dc-bs-text" value="" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="10" aria-label="BS Date (YYYY-MM-DD)">
+                </div>
+                <button type="button" class="dc-cal-btn" id="dc-bs-calbtn" aria-label="Open BS calendar" aria-expanded="false" title="Pick from calendar">${calIconSvg}</button>
               </div>
-              <div class="row-3">
-                <select class="select" id="dc-bs-y">${Object.keys(BS_MONTH_DAYS).map(y => `<option value="${y}" ${+y === todayBs.year ? 'selected' : ''}>${y} BS</option>`).join('')}</select>
-                <select class="select" id="dc-bs-m">${BS_MONTHS_EN.map((mn, i) => `<option value="${i + 1}" ${i + 1 === todayBs.month ? 'selected' : ''}>${pad2(i + 1)} · ${mn}</option>`).join('')}</select>
-                <select class="select" id="dc-bs-d"></select>
-              </div>
+              <div class="dc-cal-pop hidden" id="dc-bs-pop" role="dialog" aria-label="BS date calendar"></div>
             </div>
           </div>
 
@@ -295,9 +294,8 @@
       </div>
     `;
 
-    const bsYEl = root.querySelector('#dc-bs-y');
-    const bsMEl = root.querySelector('#dc-bs-m');
-    const bsDEl = root.querySelector('#dc-bs-d');
+    const bsCalBtn = root.querySelector('#dc-bs-calbtn');
+    const bsPopEl = root.querySelector('#dc-bs-pop');
     const bsTextEl = root.querySelector('#dc-bs-text');
     const adTextEl = root.querySelector('#dc-ad-text');
     const adGhostEl = root.querySelector('#dc-ad-ghost');
@@ -383,13 +381,6 @@
       return formatted;
     };
 
-    const populateBsDays = (selDay = 1) => {
-      const maxD = (BS_MONTH_DAYS[parseInt(bsYEl.value, 10)] || [])[parseInt(bsMEl.value, 10) - 1] || 30;
-      const clamped = Math.min(maxD, Math.max(1, selDay));
-      bsDEl.innerHTML = Array.from({ length: maxD }, (_, i) => `<option value="${i + 1}" ${i + 1 === clamped ? 'selected' : ''}>${pad2(i + 1)}</option>`).join('');
-    };
-    populateBsDays(todayBs.day);
-
     const applyPickedDate = (adRes, bsRes, preferMode) => {
       const adIso = `${adRes.year}-${pad2(adRes.month)}-${pad2(adRes.day)}`;
       const bsIso = `${bsRes.year}-${pad2(bsRes.month)}-${pad2(bsRes.day)}`;
@@ -407,9 +398,6 @@
         prevAdVal = adIso;
         updateGhostMask(adTextEl, adGhostEl, 'AD');
       } else {
-        bsYEl.value = bsRes.year;
-        bsMEl.value = bsRes.month;
-        populateBsDays(bsRes.day);
         bsTextEl.value = bsIso;
         prevBsVal = bsIso;
         updateGhostMask(bsTextEl, bsGhostEl, 'BS');
@@ -684,8 +672,8 @@
 
     const closeDiffPopovers = () => {
       openDiffSlot = null;
-      [diffAPopEl, diffBPopEl].forEach(p => p.classList.add('hidden'));
-      [diffACalBtn, diffBCalBtn].forEach(b => b.setAttribute('aria-expanded', 'false'));
+      [diffAPopEl, diffBPopEl, bsPopEl].forEach(p => p.classList.add('hidden'));
+      [diffACalBtn, diffBCalBtn, bsCalBtn].forEach(b => b.setAttribute('aria-expanded', 'false'));
     };
 
     const clampDiffView = (cal, y, m) => {
@@ -829,7 +817,7 @@
         document.removeEventListener('keydown', onDocKeydown);
         return;
       }
-      if (openDiffSlot && !e.target.closest('.dc-date-field')) closeDiffPopovers();
+      if (!e.target.closest('.dc-date-field')) closeDiffPopovers();
     };
     const onDocKeydown = (e) => {
       if (!root.isConnected) {
@@ -837,7 +825,7 @@
         document.removeEventListener('keydown', onDocKeydown);
         return;
       }
-      if (e.key === 'Escape' && openDiffSlot) closeDiffPopovers();
+      if (e.key === 'Escape') closeDiffPopovers();
     };
     document.addEventListener('click', onDocClick);
     document.addEventListener('keydown', onDocKeydown);
@@ -950,8 +938,6 @@
       updateGhostMask(bsTextEl, bsGhostEl, 'BS');
       const digits = formatted.replace(/\D/g, '');
       if (digits.length === 8) {
-        const p = parseYMD(formatted);
-        if (p && BS_MONTH_DAYS[p.y]) { bsYEl.value = p.y; bsMEl.value = p.m; populateBsDays(p.d); }
         renderResult(true);
       } else {
         resArea.innerHTML = '';
@@ -965,23 +951,92 @@
         if (p) {
           const iso = `${p.y}-${pad2(p.m)}-${pad2(p.d)}`;
           bsTextEl.value = iso; prevBsVal = iso;
-          if (BS_MONTH_DAYS[p.y]) { bsYEl.value = p.y; bsMEl.value = p.m; populateBsDays(p.d); }
           updateGhostMask(bsTextEl, bsGhostEl, 'BS');
         }
         renderResult(true);
       }
     });
 
-    const syncBsFromDropdowns = () => {
-      const iso = `${bsYEl.value}-${pad2(bsMEl.value)}-${pad2(bsDEl.value)}`;
+    const setBsValue = (iso) => {
       bsTextEl.value = iso;
       prevBsVal = iso;
       updateGhostMask(bsTextEl, bsGhostEl, 'BS');
       renderResult(true);
     };
-    bsYEl.addEventListener('change', () => { populateBsDays(parseInt(bsDEl.value, 10) || 1); syncBsFromDropdowns(); });
-    bsMEl.addEventListener('change', () => { populateBsDays(parseInt(bsDEl.value, 10) || 1); syncBsFromDropdowns(); });
-    bsDEl.addEventListener('change', syncBsFromDropdowns);
+
+    const renderBsPopover = (rawY, rawM) => {
+      const { y: viewY, m: viewM } = clampDiffView('bs', rawY, rawM);
+      const selected = parseYMD(bsTextEl.value);
+      const canPrev = viewY > 1980 || viewM > 1;
+      const canNext = viewY < 2090 || viewM < 12;
+      const monthOpts = BS_MONTHS_EN.map((mn, i) => `<option value="${i + 1}" ${i + 1 === viewM ? 'selected' : ''}>${mn}</option>`).join('');
+      const yearOpts = BS_YEARS.map(yr => `<option value="${yr}" ${yr === viewY ? 'selected' : ''}>${yr}</option>`).join('');
+      const daysInMonth = BS_MONTH_DAYS[viewY][viewM - 1];
+      const startDow = bsToAd(viewY, viewM, 1).weekday;
+
+      const cells = [];
+      for (let i = 0; i < startDow; i++) cells.push('<span class="cal-cell empty"></span>');
+      for (let d = 1; d <= daysInMonth; d++) {
+        const isSat = (startDow + d - 1) % 7 === 6;
+        const isSel = selected && selected.y === viewY && selected.m === viewM && selected.d === d;
+        const isToday = todayBs.year === viewY && todayBs.month === viewM && todayBs.day === d;
+        cells.push(`<button type="button" class="cal-cell ${isSel ? 'active' : ''} ${isToday ? 'is-today' : ''} ${isSat ? 'sat' : ''}" data-pop-d="${d}">${d}</button>`);
+      }
+
+      bsPopEl.innerHTML = `
+        <div class="dc-cal-pop-nav">
+          <button type="button" class="dc-cal-nav-btn" data-pop-nav="-1" aria-label="Previous month" ${canPrev ? '' : 'disabled'}>‹</button>
+          <select class="dc-cal-pop-sel" data-pop-m aria-label="Month">${monthOpts}</select>
+          <select class="dc-cal-pop-sel" data-pop-y aria-label="Year">${yearOpts}</select>
+          <button type="button" class="dc-cal-nav-btn" data-pop-nav="1" aria-label="Next month" ${canNext ? '' : 'disabled'}>›</button>
+        </div>
+        <div class="bs-cal-grid bs-cal-dow"><span>S</span><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span class="sat">S</span></div>
+        <div class="bs-cal-grid">${cells.join('')}</div>
+        <div class="dc-cal-pop-foot">
+          <span>1980–2090 BS</span>
+          <button type="button" class="btn btn-secondary btn-xs" data-pop-today>Today</button>
+        </div>
+      `;
+
+      bsPopEl.querySelectorAll('[data-pop-nav]').forEach(navBtn => navBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        const delta = parseInt(navBtn.dataset.popNav, 10);
+        let nextM = viewM + delta, nextY = viewY;
+        if (nextM < 1) { nextM = 12; nextY--; }
+        else if (nextM > 12) { nextM = 1; nextY++; }
+        renderBsPopover(nextY, nextM);
+      }));
+      bsPopEl.querySelector('[data-pop-m]').addEventListener('change', e => {
+        e.stopPropagation();
+        renderBsPopover(viewY, parseInt(e.target.value, 10));
+      });
+      bsPopEl.querySelector('[data-pop-y]').addEventListener('change', e => {
+        e.stopPropagation();
+        renderBsPopover(parseInt(e.target.value, 10), viewM);
+      });
+      bsPopEl.querySelectorAll('[data-pop-d]').forEach(dayBtn => dayBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        closeDiffPopovers();
+        setBsValue(`${viewY}-${pad2(viewM)}-${pad2(parseInt(dayBtn.dataset.popD, 10))}`);
+      }));
+      bsPopEl.querySelector('[data-pop-today]').addEventListener('click', e => {
+        e.stopPropagation();
+        closeDiffPopovers();
+        setBsValue(todayBsStr);
+      });
+    };
+
+    bsPopEl.addEventListener('click', e => e.stopPropagation());
+    bsCalBtn.addEventListener('click', e => {
+      e.stopPropagation();
+      if (!bsPopEl.classList.contains('hidden')) { closeDiffPopovers(); return; }
+      closeDiffPopovers();
+      const parsed = parseYMD(bsTextEl.value);
+      const ok = parsed && BS_MONTH_DAYS[parsed.y];
+      renderBsPopover(ok ? parsed.y : todayBs.year, ok ? parsed.m : todayBs.month);
+      bsPopEl.classList.remove('hidden');
+      bsCalBtn.setAttribute('aria-expanded', 'true');
+    });
 
     root.querySelector('#dc-today-ad').addEventListener('click', () => {
       adTextEl.value = todayAdStr;
@@ -991,8 +1046,8 @@
       renderResult(true);
     });
     root.querySelector('#dc-today-bs').addEventListener('click', () => {
-      bsYEl.value = todayBs.year; bsMEl.value = todayBs.month; populateBsDays(todayBs.day);
-      syncBsFromDropdowns();
+      closeDiffPopovers();
+      setBsValue(todayBsStr);
     });
     root.querySelector('#dc-convert-btn').addEventListener('click', () => {
       closeDiffPopovers();
