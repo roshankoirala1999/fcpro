@@ -12,11 +12,21 @@
   const { escapeHtml, showToast } = FCPro.utils;
 
   /* ========================================================================
-     1. NEPALI DATE CONVERTER (AD ↔ BS, 2000–2090 BS / 1943–2034 AD)
-     Epoch: 2000-01-01 BS === 1943-04-14 AD (UTC midnight — zero TZ drift)
+     1. NEPALI DATE CONVERTER (AD ↔ BS, 1980–2090 BS / 1923–2034 AD)
+     Epoch: 1980-01-01 BS === 1923-04-13 AD (UTC midnight — zero TZ drift)
      ======================================================================== */
 
   const BS_MONTH_DAYS = {
+    1980:[31,32,31,32,31,30,30,30,29,29,30,31], 1981:[31,31,31,32,31,31,29,30,30,29,30,30],
+    1982:[31,31,32,31,31,31,30,29,30,29,30,30], 1983:[31,31,32,32,31,30,30,29,30,29,30,30],
+    1984:[31,32,31,32,31,30,30,30,29,29,30,31], 1985:[31,31,31,32,31,31,29,30,30,29,30,30],
+    1986:[31,31,32,31,31,31,30,29,30,29,30,30], 1987:[31,32,31,32,31,30,30,29,30,29,30,30],
+    1988:[31,32,31,32,31,30,30,30,29,29,30,31], 1989:[31,31,31,32,31,31,29,30,30,29,30,30],
+    1990:[31,31,32,31,31,31,30,29,30,29,30,30], 1991:[31,32,31,32,31,30,30,30,29,29,30,30],
+    1992:[31,32,31,32,31,30,30,30,29,30,29,31], 1993:[31,31,32,31,31,31,30,29,30,29,30,30],
+    1994:[31,31,32,31,31,31,30,29,30,29,30,30], 1995:[31,32,31,32,31,30,30,30,29,29,30,30],
+    1996:[31,32,31,32,31,30,30,30,29,30,29,31], 1997:[31,31,32,31,31,31,30,29,30,29,30,30],
+    1998:[31,31,32,31,31,31,30,29,30,29,30,30], 1999:[31,32,31,32,31,30,30,30,29,29,30,31],
     2000:[30,32,31,32,31,30,30,30,29,30,29,31], 2001:[31,31,32,31,31,31,30,29,30,29,30,30],
     2002:[31,31,32,32,31,30,30,29,30,29,30,30], 2003:[31,32,31,32,31,30,30,30,29,29,30,31],
     2004:[30,32,31,32,31,30,30,30,29,30,29,31], 2005:[31,31,32,31,31,31,30,29,30,29,30,30],
@@ -72,7 +82,7 @@
   const DAYS_NP = ['आइतबार','सोमबार','मंगलबार','बुधबार','बिहीबार','शुक्रबार','शनिबार'];
 
   const MS_PER_DAY = 86400000;
-  const EPOCH_AD_UTC = Date.UTC(1943, 3, 14); // 1943-04-14 === 2000-01-01 BS
+  const EPOCH_AD_UTC = Date.UTC(1923, 3, 13); // 1923-04-13 === 1980-01-01 BS
 
   function toNepaliDigits(val) {
     const map = ['०','१','२','३','४','५','६','७','८','९'];
@@ -88,9 +98,9 @@
       throw new Error('Invalid AD date.');
     }
     let diff = Math.round((utc - EPOCH_AD_UTC) / MS_PER_DAY);
-    if (diff < 0) throw new Error('Supported AD range: 1943-04-14 to 2034-04-13.');
+    if (diff < 0) throw new Error('Supported AD range: 1923-04-13 to 2034-04-13.');
 
-    for (let y = 2000; y <= 2090; y++) {
+    for (let y = 1980; y <= 2090; y++) {
       const months = BS_MONTH_DAYS[y];
       for (let m = 0; m < 12; m++) {
         if (diff < months[m]) {
@@ -99,17 +109,17 @@
         diff -= months[m];
       }
     }
-    throw new Error('Supported AD range: 1943-04-14 to 2034-04-13.');
+    throw new Error('Supported AD range: 1923-04-13 to 2034-04-13.');
   }
 
   function bsToAd(bsYear, bsMonth1, bsDay) {
     const months = BS_MONTH_DAYS[bsYear];
-    if (!months) throw new Error('Supported BS years: 2000 to 2090.');
+    if (!months) throw new Error('Supported BS years: 1980 to 2090.');
     if (bsMonth1 < 1 || bsMonth1 > 12) throw new Error('Invalid BS month (1–12).');
     if (bsDay < 1 || bsDay > months[bsMonth1 - 1]) throw new Error(`${BS_MONTHS_EN[bsMonth1 - 1]} ${bsYear} has only ${months[bsMonth1 - 1]} days.`);
 
     let totalDays = 0;
-    for (let y = 2000; y < bsYear; y++) {
+    for (let y = 1980; y < bsYear; y++) {
       totalDays += BS_MONTH_DAYS[y].reduce((a, b) => a + b, 0);
     }
     for (let m = 0; m < bsMonth1 - 1; m++) totalDays += months[m];
