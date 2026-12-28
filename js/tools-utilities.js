@@ -145,7 +145,29 @@
     if (days < 0) {
       months--;
       const prevMonthDays = new Date(Date.UTC(later.getUTCFullYear(), later.getUTCMonth(), 0)).getUTCDate();
-      days += prevMonthDays;
+      days = (prevMonthDays - Math.min(earlier.getUTCDate(), prevMonthDays)) + later.getUTCDate();
+    }
+    if (months < 0) {
+      years--;
+      months += 12;
+    }
+    return { years, months, days };
+  }
+
+  function computeBsAgeBreakdown(bsA, bsB) {
+    const cmp = (bsA.year - bsB.year) || (bsA.month - bsB.month) || (bsA.day - bsB.day);
+    const earlier = cmp <= 0 ? bsA : bsB;
+    const later = cmp <= 0 ? bsB : bsA;
+    let years = later.year - earlier.year;
+    let months = later.month - earlier.month;
+    let days = later.day - earlier.day;
+    if (days < 0) {
+      months--;
+      let prevM = later.month - 1;
+      let prevY = later.year;
+      if (prevM < 1) { prevM = 12; prevY--; }
+      const prevMonthDays = (BS_MONTH_DAYS[prevY] && BS_MONTH_DAYS[prevY][prevM - 1]) || 30;
+      days = (prevMonthDays - Math.min(earlier.day, prevMonthDays)) + later.day;
     }
     if (months < 0) {
       years--;
@@ -170,9 +192,24 @@
     const todayAdStr = `${todayAd.year}-${pad2(todayAd.month)}-${pad2(todayAd.day)}`;
     let todayBs = { year: 2083, month: 9, day: 12 };
     try { todayBs = adToBs(todayAd.year, todayAd.month, todayAd.day); } catch (_) {}
+    const todayBsStr = `${todayBs.year}-${pad2(todayBs.month)}-${pad2(todayBs.day)}`;
+
+    const MIN_AD_UTC = EPOCH_AD_UTC;
+    const MAX_AD_UTC = bsToAd(2090, 12, BS_MONTH_DAYS[2090][11]).adUtc;
+    const AD_YEARS = Array.from({ length: 2034 - 1923 + 1 }, (_, i) => 1923 + i);
+    const BS_YEARS = Object.keys(BS_MONTH_DAYS).map(Number);
+
+    let diffCal = 'ad'; // 'ad' | 'bs'
+    const diffState = {
+      ad: { from: '2000-01-01', to: todayAdStr },
+      bs: { from: '2000-01-01', to: todayBsStr }
+    };
+    let diffFocusSlot = 'to';
 
     let lastSyncedAd = { ...todayAd };
     let lastSyncedBs = { ...todayBs };
+
+    const calIconSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>';
 
     root.innerHTML = `
       <div class="workspace-layout">
@@ -212,14 +249,34 @@
           </div>
 
           <div id="dc-diff-box" class="hidden">
-            <div class="row-2">
-              <div class="field">
-                <label class="field-label">From (AD)</label>
-                <input type="date" class="input" id="dc-diff-a" value="1999-09-09">
+            <div class="dc-diff-cal-bar">
+              <div class="seg-group dc-diff-cal-seg">
+                <button type="button" class="seg-btn active" data-diff-cal="ad">AD</button>
+                <button type="button" class="seg-btn" data-diff-cal="bs">BS</button>
               </div>
-              <div class="field">
-                <label class="field-label">To (AD)</label>
-                <input type="date" class="input" id="dc-diff-b" value="${todayAdStr}">
+            </div>
+            <div class="row-2">
+              <div class="field dc-date-field" data-diff-slot="from">
+                <label class="field-label"><span id="dc-diff-a-lbl">From (AD)</span></label>
+                <div class="dc-masked-wrap has-cal">
+                  <div class="dc-masked-inner">
+                    <div class="dc-ghost-mask" id="dc-diff-a-ghost" aria-hidden="true"><span class="dc-ghost-typed"></span><span class="dc-ghost-rem">0000-00-00 AD</span></div>
+                    <input type="text" class="dc-masked-input" id="dc-diff-a" value="2000-01-01" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="10" aria-label="From Date (YYYY-MM-DD)">
+                  </div>
+                  <button type="button" class="dc-cal-btn" id="dc-diff-a-calbtn" aria-label="Open From calendar" aria-expanded="false" title="Pick from calendar">${calIconSvg}</button>
+                </div>
+                <div class="dc-cal-pop hidden" id="dc-diff-a-pop" role="dialog" aria-label="From date calendar"></div>
+              </div>
+              <div class="field dc-date-field" data-diff-slot="to">
+                <label class="field-label"><span id="dc-diff-b-lbl">To (AD)</span><button type="button" class="btn btn-secondary btn-xs" id="dc-diff-today">Today</button></label>
+                <div class="dc-masked-wrap has-cal">
+                  <div class="dc-masked-inner">
+                    <div class="dc-ghost-mask" id="dc-diff-b-ghost" aria-hidden="true"><span class="dc-ghost-typed"></span><span class="dc-ghost-rem">0000-00-00 AD</span></div>
+                    <input type="text" class="dc-masked-input" id="dc-diff-b" value="${todayAdStr}" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="10" aria-label="To Date (YYYY-MM-DD)">
+                  </div>
+                  <button type="button" class="dc-cal-btn" id="dc-diff-b-calbtn" aria-label="Open To calendar" aria-expanded="false" title="Pick from calendar">${calIconSvg}</button>
+                </div>
+                <div class="dc-cal-pop align-right hidden" id="dc-diff-b-pop" role="dialog" aria-label="To date calendar"></div>
               </div>
             </div>
           </div>
@@ -248,6 +305,14 @@
     const adPickEl = root.querySelector('#dc-ad-picker');
     const diffAEl = root.querySelector('#dc-diff-a');
     const diffBEl = root.querySelector('#dc-diff-b');
+    const diffAGhostEl = root.querySelector('#dc-diff-a-ghost');
+    const diffBGhostEl = root.querySelector('#dc-diff-b-ghost');
+    const diffALblEl = root.querySelector('#dc-diff-a-lbl');
+    const diffBLblEl = root.querySelector('#dc-diff-b-lbl');
+    const diffACalBtn = root.querySelector('#dc-diff-a-calbtn');
+    const diffBCalBtn = root.querySelector('#dc-diff-b-calbtn');
+    const diffAPopEl = root.querySelector('#dc-diff-a-pop');
+    const diffBPopEl = root.querySelector('#dc-diff-b-pop');
     const resArea = root.querySelector('#dc-result-area');
     const adCalEl = root.querySelector('#dc-ad-cal');
     const bsCalEl = root.querySelector('#dc-bs-cal');
@@ -429,33 +494,65 @@
     const renderResult = (showErrors = false) => {
       try {
         if (mode === 'diff') {
-          const pA = parseYMD(diffAEl.value), pB = parseYMD(diffBEl.value);
-          if (!pA || !pB) {
-            if (showErrors) throw new Error('Pick both dates');
+          const valA = diffAEl.value.trim(), valB = diffBEl.value.trim();
+          if (!valA || !valB) {
+            if (showErrors) throw new Error('Enter both From and To dates');
             resArea.innerHTML = '';
             return;
           }
-          const rA = adToBs(pA.y, pA.m, pA.d), rB = adToBs(pB.y, pB.m, pB.d);
-          const absDays = Math.abs(Math.round((rB.adUtc - rA.adUtc) / MS_PER_DAY));
-          const span = computeAgeBreakdown(rA.adUtc, rB.adUtc);
+          const pA = parseYMD(valA), pB = parseYMD(valB);
+          if (!pA || !pB) {
+            if (showErrors) throw new Error('Enter valid dates (YYYY-MM-DD)');
+            resArea.innerHTML = '';
+            return;
+          }
+
+          let absDays, span, startLabel, startVal, startSub, endLabel, endVal, endSub, copyText;
+          let syncAdObj, syncBsObj;
+
+          if (diffCal === 'ad') {
+            const rA = adToBs(pA.y, pA.m, pA.d), rB = adToBs(pB.y, pB.m, pB.d);
+            absDays = Math.abs(Math.round((rB.adUtc - rA.adUtc) / MS_PER_DAY));
+            span = computeAgeBreakdown(rA.adUtc, rB.adUtc);
+            startLabel = 'Start BS';
+            startVal = `${rA.day} ${BS_MONTHS_EN[rA.month - 1]} ${rA.year} BS`;
+            startSub = DAYS_EN[rA.weekday];
+            endLabel = 'End BS';
+            endVal = `${rB.day} ${BS_MONTHS_EN[rB.month - 1]} ${rB.year} BS`;
+            endSub = DAYS_EN[rB.weekday];
+            copyText = `${valA} AD (${startVal}) to ${valB} AD (${endVal}) = ${absDays} days (${span.years}y ${span.months}m ${span.days}d)`;
+            syncAdObj = diffFocusSlot === 'from' ? { year: pA.y, month: pA.m, day: pA.d } : { year: pB.y, month: pB.m, day: pB.d };
+            syncBsObj = diffFocusSlot === 'from' ? { year: rA.year, month: rA.month, day: rA.day } : { year: rB.year, month: rB.month, day: rB.day };
+          } else {
+            const rA = bsToAd(pA.y, pA.m, pA.d), rB = bsToAd(pB.y, pB.m, pB.d);
+            absDays = Math.abs(Math.round((rB.adUtc - rA.adUtc) / MS_PER_DAY));
+            span = computeBsAgeBreakdown({ year: pA.y, month: pA.m, day: pA.d }, { year: pB.y, month: pB.m, day: pB.d });
+            startLabel = 'Start AD';
+            startVal = `${rA.day} ${AD_MONTHS_EN[rA.month - 1]} ${rA.year} AD`;
+            startSub = DAYS_EN[rA.weekday];
+            endLabel = 'End AD';
+            endVal = `${rB.day} ${AD_MONTHS_EN[rB.month - 1]} ${rB.year} AD`;
+            endSub = DAYS_EN[rB.weekday];
+            copyText = `${valA} BS (${startVal}) to ${valB} BS (${endVal}) = ${absDays} days (${span.years}y ${span.months}m ${span.days}d)`;
+            syncAdObj = diffFocusSlot === 'from' ? { year: rA.year, month: rA.month, day: rA.day } : { year: rB.year, month: rB.month, day: rB.day };
+            syncBsObj = diffFocusSlot === 'from' ? { year: pA.y, month: pA.m, day: pA.d } : { year: pB.y, month: pB.m, day: pB.d };
+          }
+
           const weeks = Math.floor(absDays / 7), remDays = absDays % 7;
-          const bsA = `${rA.day} ${BS_MONTHS_EN[rA.month - 1]} ${rA.year} BS`;
-          const bsB = `${rB.day} ${BS_MONTHS_EN[rB.month - 1]} ${rB.year} BS`;
-          const copyText = `${diffAEl.value} (${bsA}) to ${diffBEl.value} (${bsB}) = ${absDays} days (${span.years}y ${span.months}m ${span.days}d)`;
 
           resArea.innerHTML = `
             <div class="date-result-card">
               <div class="date-result-top">
                 <div>
-                  <div class="date-result-badge">Date Duration</div>
+                  <div class="date-result-badge">Date Duration (${diffCal.toUpperCase()})</div>
                   <div class="date-result-main">${absDays.toLocaleString('en-US')} Days</div>
                   <div class="date-result-code">${span.years}y ${span.months}m ${span.days}d · ${weeks.toLocaleString()}w ${remDays}d</div>
                 </div>
                 <button type="button" class="btn btn-secondary btn-sm" id="dc-copy-btn">Copy</button>
               </div>
               <div class="date-metrics-grid">
-                <div class="date-metric"><div class="date-metric-k">Start BS</div><div class="date-metric-v" style="font-size:0.96rem;">${bsA}</div><div class="date-metric-s">${DAYS_EN[rA.weekday]}</div></div>
-                <div class="date-metric"><div class="date-metric-k">End BS</div><div class="date-metric-v" style="font-size:0.96rem;">${bsB}</div><div class="date-metric-s">${DAYS_EN[rB.weekday]}</div></div>
+                <div class="date-metric"><div class="date-metric-k">${startLabel}</div><div class="date-metric-v" style="font-size:0.96rem;">${escapeHtml(startVal)}</div><div class="date-metric-s">${startSub}</div></div>
+                <div class="date-metric"><div class="date-metric-k">${endLabel}</div><div class="date-metric-v" style="font-size:0.96rem;">${escapeHtml(endVal)}</div><div class="date-metric-s">${endSub}</div></div>
                 <div class="date-metric"><div class="date-metric-k">Hours</div><div class="date-metric-v" style="font-size:0.96rem;">${(absDays * 24).toLocaleString()}</div><div class="date-metric-s">${(absDays * 1440).toLocaleString()} min</div></div>
               </div>
             </div>
@@ -463,7 +560,7 @@
           resArea.querySelector('#dc-copy-btn').addEventListener('click', async () => {
             try { await navigator.clipboard.writeText(copyText); showToast('Copied', 'success', 1600); } catch (_) {}
           });
-          renderSyncedCalendars({ year: pB.y, month: pB.m, day: pB.d }, { year: rB.year, month: rB.month, day: rB.day });
+          renderSyncedCalendars(syncAdObj, syncBsObj);
           return;
         }
 
@@ -578,8 +675,175 @@
 
     let prevAdVal = '';
     let prevBsVal = '';
+    const prevDiffVal = { from: diffState.ad.from, to: diffState.ad.to };
+    let openDiffSlot = null;
+
+    const diffSlotMeta = (slot) => slot === 'from'
+      ? { input: diffAEl, ghost: diffAGhostEl, btn: diffACalBtn, pop: diffAPopEl }
+      : { input: diffBEl, ghost: diffBGhostEl, btn: diffBCalBtn, pop: diffBPopEl };
+
+    const closeDiffPopovers = () => {
+      openDiffSlot = null;
+      [diffAPopEl, diffBPopEl].forEach(p => p.classList.add('hidden'));
+      [diffACalBtn, diffBCalBtn].forEach(b => b.setAttribute('aria-expanded', 'false'));
+    };
+
+    const clampDiffView = (cal, y, m) => {
+      if (cal === 'ad') {
+        let cy = Math.min(2034, Math.max(1923, y));
+        let cm = Math.min(12, Math.max(1, m));
+        if (cy === 1923 && cm < 4) cm = 4;
+        if (cy === 2034 && cm > 4) cm = 4;
+        return { y: cy, m: cm };
+      }
+      return { y: Math.min(2090, Math.max(1980, y)), m: Math.min(12, Math.max(1, m)) };
+    };
+
+    const setDiffSlotValue = (slot, iso) => {
+      const { input, ghost } = diffSlotMeta(slot);
+      input.value = iso;
+      prevDiffVal[slot] = iso;
+      diffState[diffCal][slot] = iso;
+      diffFocusSlot = slot;
+      updateGhostMask(input, ghost, diffCal.toUpperCase());
+    };
+
+    const renderDiffPopover = (slot, rawY, rawM) => {
+      const { input, pop } = diffSlotMeta(slot);
+      const { y: viewY, m: viewM } = clampDiffView(diffCal, rawY, rawM);
+      const selected = parseYMD(input.value);
+      const isAd = diffCal === 'ad';
+
+      const canPrev = isAd ? (viewY > 1923 || viewM > 4) : (viewY > 1980 || viewM > 1);
+      const canNext = isAd ? (viewY < 2034 || viewM < 4) : (viewY < 2090 || viewM < 12);
+
+      const monthNames = isAd ? AD_MONTHS_EN : BS_MONTHS_EN;
+      const monthOpts = monthNames.map((mn, i) => {
+        const mIdx = i + 1;
+        const outOfBounds = isAd && ((viewY === 1923 && mIdx < 4) || (viewY === 2034 && mIdx > 4));
+        return `<option value="${mIdx}" ${mIdx === viewM ? 'selected' : ''} ${outOfBounds ? 'disabled' : ''}>${mn}</option>`;
+      }).join('');
+
+      const yearsList = isAd ? AD_YEARS : BS_YEARS;
+      const yearOpts = yearsList.map(yr => `<option value="${yr}" ${yr === viewY ? 'selected' : ''}>${yr}</option>`).join('');
+
+      let daysInMonth, startDow;
+      if (isAd) {
+        daysInMonth = new Date(Date.UTC(viewY, viewM, 0)).getUTCDate();
+        startDow = new Date(Date.UTC(viewY, viewM - 1, 1)).getUTCDay();
+      } else {
+        daysInMonth = BS_MONTH_DAYS[viewY][viewM - 1];
+        startDow = bsToAd(viewY, viewM, 1).weekday;
+      }
+
+      const cells = [];
+      for (let i = 0; i < startDow; i++) cells.push('<span class="cal-cell empty"></span>');
+      for (let d = 1; d <= daysInMonth; d++) {
+        const dow = (startDow + d - 1) % 7;
+        const isSat = dow === 6;
+        const isSel = selected && selected.y === viewY && selected.m === viewM && selected.d === d;
+        const isToday = isAd
+          ? (todayAd.year === viewY && todayAd.month === viewM && todayAd.day === d)
+          : (todayBs.year === viewY && todayBs.month === viewM && todayBs.day === d);
+        let disabled = false;
+        if (isAd) {
+          const utc = Date.UTC(viewY, viewM - 1, d);
+          if (utc < MIN_AD_UTC || utc > MAX_AD_UTC) disabled = true;
+        }
+        cells.push(`<button type="button" class="cal-cell ${isSel ? 'active' : ''} ${isToday ? 'is-today' : ''} ${isSat ? 'sat' : ''}" data-pop-d="${d}" ${disabled ? 'disabled' : ''}>${d}</button>`);
+      }
+
+      pop.innerHTML = `
+        <div class="dc-cal-pop-nav">
+          <button type="button" class="dc-cal-nav-btn" data-pop-nav="-1" aria-label="Previous month" ${canPrev ? '' : 'disabled'}>‹</button>
+          <select class="dc-cal-pop-sel" data-pop-m aria-label="Month">${monthOpts}</select>
+          <select class="dc-cal-pop-sel" data-pop-y aria-label="Year">${yearOpts}</select>
+          <button type="button" class="dc-cal-nav-btn" data-pop-nav="1" aria-label="Next month" ${canNext ? '' : 'disabled'}>›</button>
+        </div>
+        <div class="bs-cal-grid bs-cal-dow"><span>S</span><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span class="sat">S</span></div>
+        <div class="bs-cal-grid">${cells.join('')}</div>
+        <div class="dc-cal-pop-foot">
+          <span>${isAd ? '1923–2034 AD' : '1980–2090 BS'}</span>
+          <button type="button" class="btn btn-secondary btn-xs" data-pop-today>Today</button>
+        </div>
+      `;
+
+      pop.querySelectorAll('[data-pop-nav]').forEach(navBtn => navBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        const delta = parseInt(navBtn.dataset.popNav, 10);
+        let nextM = viewM + delta, nextY = viewY;
+        if (nextM < 1) { nextM = 12; nextY--; }
+        else if (nextM > 12) { nextM = 1; nextY++; }
+        renderDiffPopover(slot, nextY, nextM);
+      }));
+
+      pop.querySelector('[data-pop-m]').addEventListener('change', e => {
+        e.stopPropagation();
+        renderDiffPopover(slot, viewY, parseInt(e.target.value, 10));
+      });
+      pop.querySelector('[data-pop-y]').addEventListener('change', e => {
+        e.stopPropagation();
+        renderDiffPopover(slot, parseInt(e.target.value, 10), viewM);
+      });
+
+      pop.querySelectorAll('[data-pop-d]').forEach(dayBtn => dayBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        const day = parseInt(dayBtn.dataset.popD, 10);
+        setDiffSlotValue(slot, `${viewY}-${pad2(viewM)}-${pad2(day)}`);
+        closeDiffPopovers();
+        renderResult(true);
+      }));
+
+      pop.querySelector('[data-pop-today]').addEventListener('click', e => {
+        e.stopPropagation();
+        setDiffSlotValue(slot, isAd ? todayAdStr : todayBsStr);
+        closeDiffPopovers();
+        renderResult(true);
+      });
+    };
+
+    const toggleDiffPopover = (slot) => {
+      if (openDiffSlot === slot) {
+        closeDiffPopovers();
+        return;
+      }
+      closeDiffPopovers();
+      openDiffSlot = slot;
+      const { input, btn, pop } = diffSlotMeta(slot);
+      const parsed = parseYMD(input.value);
+      const fallback = diffCal === 'ad' ? todayAd : todayBs;
+      const initY = parsed ? parsed.y : fallback.year;
+      const initM = parsed ? parsed.m : fallback.month;
+      renderDiffPopover(slot, initY, initM);
+      pop.classList.remove('hidden');
+      btn.setAttribute('aria-expanded', 'true');
+    };
+
+    [diffAPopEl, diffBPopEl].forEach(pop => pop.addEventListener('click', e => e.stopPropagation()));
+    diffACalBtn.addEventListener('click', e => { e.stopPropagation(); toggleDiffPopover('from'); });
+    diffBCalBtn.addEventListener('click', e => { e.stopPropagation(); toggleDiffPopover('to'); });
+
+    const onDocClick = (e) => {
+      if (!root.isConnected) {
+        document.removeEventListener('click', onDocClick);
+        document.removeEventListener('keydown', onDocKeydown);
+        return;
+      }
+      if (openDiffSlot && !e.target.closest('.dc-date-field')) closeDiffPopovers();
+    };
+    const onDocKeydown = (e) => {
+      if (!root.isConnected) {
+        document.removeEventListener('click', onDocClick);
+        document.removeEventListener('keydown', onDocKeydown);
+        return;
+      }
+      if (e.key === 'Escape' && openDiffSlot) closeDiffPopovers();
+    };
+    document.addEventListener('click', onDocClick);
+    document.addEventListener('keydown', onDocKeydown);
 
     root.querySelectorAll('[data-dm]').forEach(btn => btn.addEventListener('click', () => {
+      closeDiffPopovers();
       root.querySelectorAll('[data-dm]').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
       mode = btn.dataset.dm;
@@ -589,6 +853,62 @@
       root.querySelector('#dc-convert-btn').textContent = mode === 'diff' ? 'Calculate' : 'Convert';
       renderResult(false);
     }));
+
+    root.querySelectorAll('[data-diff-cal]').forEach(btn => btn.addEventListener('click', () => {
+      const nextCal = btn.dataset.diffCal;
+      if (nextCal === diffCal) return;
+      diffState[diffCal].from = diffAEl.value;
+      diffState[diffCal].to = diffBEl.value;
+      diffCal = nextCal;
+      closeDiffPopovers();
+      root.querySelectorAll('[data-diff-cal]').forEach(b => b.classList.toggle('active', b.dataset.diffCal === diffCal));
+      const suffix = diffCal.toUpperCase();
+      diffALblEl.textContent = `From (${suffix})`;
+      diffBLblEl.textContent = `To (${suffix})`;
+      diffAEl.value = diffState[diffCal].from;
+      diffBEl.value = diffState[diffCal].to;
+      prevDiffVal.from = diffAEl.value;
+      prevDiffVal.to = diffBEl.value;
+      updateGhostMask(diffAEl, diffAGhostEl, suffix);
+      updateGhostMask(diffBEl, diffBGhostEl, suffix);
+      renderResult(false);
+    }));
+
+    const wireDiffInput = (slot) => {
+      const { input, ghost } = diffSlotMeta(slot);
+      input.addEventListener('focus', () => { diffFocusSlot = slot; });
+      input.addEventListener('input', e => {
+        const formatted = formatTypedDate(input, prevDiffVal[slot], e.inputType);
+        prevDiffVal[slot] = formatted;
+        diffState[diffCal][slot] = formatted;
+        diffFocusSlot = slot;
+        updateGhostMask(input, ghost, diffCal.toUpperCase());
+        const dA = diffAEl.value.replace(/\D/g, '').length;
+        const dB = diffBEl.value.replace(/\D/g, '').length;
+        if (dA === 8 && dB === 8) {
+          renderResult(true);
+        } else {
+          resArea.innerHTML = '';
+        }
+      });
+      input.addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          closeDiffPopovers();
+          const p = parseYMD(input.value);
+          if (p) setDiffSlotValue(slot, `${p.y}-${pad2(p.m)}-${pad2(p.d)}`);
+          renderResult(true);
+        }
+      });
+    };
+    wireDiffInput('from');
+    wireDiffInput('to');
+
+    root.querySelector('#dc-diff-today').addEventListener('click', () => {
+      closeDiffPopovers();
+      setDiffSlotValue('to', diffCal === 'ad' ? todayAdStr : todayBsStr);
+      renderResult(true);
+    });
 
     adPickEl.addEventListener('change', () => {
       adTextEl.value = adPickEl.value;
@@ -662,8 +982,6 @@
     bsYEl.addEventListener('change', () => { populateBsDays(parseInt(bsDEl.value, 10) || 1); syncBsFromDropdowns(); });
     bsMEl.addEventListener('change', () => { populateBsDays(parseInt(bsDEl.value, 10) || 1); syncBsFromDropdowns(); });
     bsDEl.addEventListener('change', syncBsFromDropdowns);
-    diffAEl.addEventListener('change', () => renderResult(true));
-    diffBEl.addEventListener('change', () => renderResult(true));
 
     root.querySelector('#dc-today-ad').addEventListener('click', () => {
       adTextEl.value = todayAdStr;
@@ -676,10 +994,15 @@
       bsYEl.value = todayBs.year; bsMEl.value = todayBs.month; populateBsDays(todayBs.day);
       syncBsFromDropdowns();
     });
-    root.querySelector('#dc-convert-btn').addEventListener('click', () => renderResult(true));
+    root.querySelector('#dc-convert-btn').addEventListener('click', () => {
+      closeDiffPopovers();
+      renderResult(true);
+    });
 
     updateGhostMask(adTextEl, adGhostEl, 'AD');
     updateGhostMask(bsTextEl, bsGhostEl, 'BS');
+    updateGhostMask(diffAEl, diffAGhostEl, 'AD');
+    updateGhostMask(diffBEl, diffBGhostEl, 'AD');
     renderSyncedCalendars(todayAd, todayBs);
   }
 
