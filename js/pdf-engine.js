@@ -597,9 +597,65 @@
      ======================================================================== */
 
   async function mergeFilesToPdf(items, options = {}, onProgress) {
+    const {
+      pageSize = 'fit', orientation = 'auto', margin = 0, jpegQuality = 0.92,
+      stripMetadata = false, interleave = false, reverseSecond = false, nUp = 1
+    } = options;
     const { PDFDocument, degrees } = getPdfLib();
-    const { pageSize = 'fit', orientation = 'auto', margin = 0, jpegQuality = 0.92, stripMetadata = false } = options;
     const merged = await PDFDocument.create();
+
+    // Alternate & Mix mode (Sejda-inspired interleaving for duplex scans!)
+    if (interleave && items.length >= 2 && items.every(it => it.type === 'pdf')) {
+      const docs = [];
+      for (let i = 0; i < items.length; i++) {
+        const d = await PDFDocument.load(new Uint8Array(await items[i].file.arrayBuffer()), { ignoreEncryption: true });
+        let idxs = d.getPageIndices();
+        if (reverseSecond && i % 2 === 1) idxs = [...idxs].reverse();
+        docs.push({ doc: d, idxs, rot: items[i].rotation || 0 });
+      }
+      const maxLen = Math.max(...docs.map(x => x.idxs.length));
+      for (let p = 0; p < maxLen; p++) {
+        if (onProgress) onProgress(p + 1, maxLen, `Interleaving page ${p + 1}/${maxLen}…`);
+        if (p % 4 === 0) await yieldToUI();
+        for (const d of docs) {
+          if (p < d.idxs.length) {
+            const [copied] = await merged.copyPages(d.doc, [d.idxs[p]]);
+            if (d.rot) copied.setRotation(degrees(normalizeAngle((copied.getRotation().angle || 0) + d.rot)));
+            merged.addPage(copied);
+          }
+        }
+      }
+      if (stripMetadata) clearDocMetadata(merged);
+      return new Blob([await merged.save({ useObjectStreams: true })], { type: 'application/pdf' });
+    }
+
+    // N-up grid mode (Images to PDF: 2-up or 4-up sheets)
+    if ((nUp === 2 || nUp === 4) && items.every(it => it.type !== 'pdf')) {
+      const cols = nUp === 4 ? 2 : 1;
+      const rows = 2;
+      const [pw, ph] = resolveTargetPageSize(pageSize === 'fit' ? 'a4' : pageSize, orientation, 595.28, 841.89);
+      const gap = Math.max(8, margin || 14);
+      const cellW = (pw - gap * (cols + 1)) / cols;
+      const cellH = (ph - gap * (rows + 1)) / rows;
+      let page = null;
+      for (let i = 0; i < items.length; i++) {
+        if (onProgress) onProgress(i + 1, items.length, `Placing ${items[i].file.name}…`);
+        await yieldToUI();
+        const slot = i % nUp;
+        if (slot === 0) page = merged.addPage([pw, ph]);
+        const embedded = await embedImageBlobInPdf(merged, items[i].file, { rotateDeg: items[i].rotation || 0, jpegQuality, preserveTransparency: true });
+        const col = slot % cols;
+        const row = Math.floor(slot / cols);
+        const boxX = gap + col * (cellW + gap);
+        const boxY = ph - gap - (row + 1) * cellH - row * gap;
+        const scale = Math.min(cellW / embedded.width, cellH / embedded.height);
+        const dw = embedded.width * scale;
+        const dh = embedded.height * scale;
+        page.drawImage(embedded, { x: boxX + (cellW - dw) / 2, y: boxY + (cellH - dh) / 2, width: dw, height: dh });
+      }
+      if (stripMetadata) clearDocMetadata(merged);
+      return new Blob([await merged.save({ useObjectStreams: true })], { type: 'application/pdf' });
+    }
 
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
@@ -608,14 +664,19 @@
 
       if (item.type === 'pdf') {
         const srcDoc = await PDFDocument.load(new Uint8Array(await item.file.arrayBuffer()), { ignoreEncryption: true });
+        const pageIdxs = item.pageRange && item.pageRange.trim() && item.pageRange.trim().toLowerCase() !== 'all'
+          ? parsePageRanges(item.pageRange, srcDoc.getPageCount())
+          : srcDoc.getPageIndices();
+        if (!pageIdxs.length) continue;
         if (pageSize === 'fit' && margin === 0) {
-          const copied = await merged.copyPages(srcDoc, srcDoc.getPageIndices());
+          const copied = await merged.copyPages(srcDoc, pageIdxs);
           copied.forEach(p => {
             if (item.rotation) p.setRotation(degrees(normalizeAngle((p.getRotation().angle || 0) + item.rotation)));
             merged.addPage(p);
           });
         } else {
-          const embeddedPages = await merged.embedPages(srcDoc.getPages());
+          const targetPages = pageIdxs.map(idx => srcDoc.getPage(idx));
+          const embeddedPages = await merged.embedPages(targetPages);
           for (const ep of embeddedPages) {
             const [pw, ph] = resolveTargetPageSize(pageSize, orientation, ep.width, ep.height);
             const page = merged.addPage([pw, ph]);
@@ -637,9 +698,37 @@
 
   async function splitPdf(file, options = {}, onProgress) {
     const { PDFDocument } = getPdfLib();
-    const { mode = 'ranges', ranges = '1', everyN = 1, selectedIndices = [] } = options;
+    const { mode = 'ranges', ranges = '1', everyN = 1, selectedIndices = [], halfDirection = 'vertical' } = options;
     const srcDoc = await PDFDocument.load(new Uint8Array(await file.arrayBuffer()), { ignoreEncryption: true });
     const totalPages = srcDoc.getPageCount();
+
+    // Sejda-inspired Split in Half (splits 2-page scanned spreads vertically or horizontally losslessly)
+    if (mode === 'half') {
+      const outDoc = await PDFDocument.create();
+      for (let i = 0; i < totalPages; i++) {
+        if (onProgress) onProgress(i + 1, totalPages, `Splitting spread ${i + 1}/${totalPages}…`);
+        if (i % 4 === 0) await yieldToUI();
+        const [p1, p2] = await outDoc.copyPages(srcDoc, [i, i]);
+        const b = p1.getMediaBox();
+        if (halfDirection === 'horizontal') {
+          const halfH = b.height / 2;
+          p1.setCropBox(b.x, b.y + halfH, b.width, halfH);
+          p1.setMediaBox(b.x, b.y + halfH, b.width, halfH);
+          p2.setCropBox(b.x, b.y, b.width, halfH);
+          p2.setMediaBox(b.x, b.y, b.width, halfH);
+        } else {
+          const halfW = b.width / 2;
+          p1.setCropBox(b.x, b.y, halfW, b.height);
+          p1.setMediaBox(b.x, b.y, halfW, b.height);
+          p2.setCropBox(b.x + halfW, b.y, halfW, b.height);
+          p2.setMediaBox(b.x + halfW, b.y, halfW, b.height);
+        }
+        outDoc.addPage(p1);
+        outDoc.addPage(p2);
+      }
+      const bytes = await outDoc.save({ useObjectStreams: true });
+      return [{ label: `split_halves_${totalPages * 2}p`, pageCount: totalPages * 2, blob: new Blob([bytes], { type: 'application/pdf' }) }];
+    }
 
     let groups = [];
     if (mode === 'all') {
@@ -828,26 +917,45 @@
 
   async function addPageNumbers(file, options = {}, onProgress) {
     const { PDFDocument, StandardFonts, rgb } = getPdfLib();
-    const { position = 'bottom-center', format = 'page-of', startNumber = 1, skipFirst = false, fontSize = 11, margin = 28, color = '#334155', prefix = '' } = options;
+    const {
+      position = 'bottom-center', format = 'page-of', startNumber = 1,
+      skipFirst = false, fontSize = 11, margin = 28, color = '#334155',
+      prefix = '', facingPages = false, customTemplate = ''
+    } = options;
     const pdfDoc = await PDFDocument.load(new Uint8Array(await file.arrayBuffer()), { ignoreEncryption: true });
     const pages = pdfDoc.getPages();
     const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
     const c = hexToRgb01(color);
     const totalDisplay = pages.length - (skipFirst ? 1 : 0) + (startNumber - 1);
 
+    const mirrorPosition = (pos) => {
+      if (pos.endsWith('-left')) return pos.replace('-left', '-right');
+      if (pos.endsWith('-right')) return pos.replace('-right', '-left');
+      return pos;
+    };
+
     for (let i = 0; i < pages.length; i++) {
       if (skipFirst && i === 0) continue;
       if (onProgress) onProgress(i + 1, pages.length, `Page ${i + 1}/${pages.length}…`);
       const num = i - (skipFirst ? 1 : 0) + startNumber;
       let text = String(num);
-      if (format === 'slash') text = `${num} / ${totalDisplay}`;
-      else if (format === 'page') text = `Page ${num}`;
-      else if (format === 'page-of') text = `Page ${num} of ${totalDisplay}`;
-      if (prefix) text = `${prefix}${text}`;
+      if (customTemplate && customTemplate.trim()) {
+        text = sanitizeWinAnsi(customTemplate.replace(/\{n\}/g, String(num)).replace(/\{total\}/g, String(totalDisplay)).replace(/\{bates\}/g, String(num).padStart(4, '0')));
+      } else if (format === 'bates') {
+        text = String(num).padStart(4, '0');
+      } else if (format === 'slash') {
+        text = `${num} / ${totalDisplay}`;
+      } else if (format === 'page') {
+        text = `Page ${num}`;
+      } else if (format === 'page-of') {
+        text = `Page ${num} of ${totalDisplay}`;
+      }
+      if (prefix) text = `${sanitizeWinAnsi(prefix)}${text}`;
 
       const page = pages[i];
       const { width, height } = page.getSize();
-      const pos = computeAnchor(position, width, height, font.widthOfTextAtSize(text, fontSize), font.heightAtSize(fontSize), margin);
+      const effectivePos = (facingPages && (i + 1) % 2 === 0) ? mirrorPosition(position) : position;
+      const pos = computeAnchor(effectivePos, width, height, font.widthOfTextAtSize(text, fontSize), font.heightAtSize(fontSize), margin);
       page.drawText(text, { x: pos.x, y: pos.y, size: fontSize, font, color: rgb(c.r, c.g, c.b) });
     }
     return new Blob([await pdfDoc.save({ useObjectStreams: true })], { type: 'application/pdf' });
@@ -889,8 +997,11 @@
   async function readMetadata(file) {
     const { PDFDocument } = getPdfLib();
     const doc = await PDFDocument.load(new Uint8Array(await file.arrayBuffer()), { ignoreEncryption: true, updateMetadata: false });
+    const firstSize = doc.getPageCount() > 0 ? doc.getPage(0).getSize() : { width: 0, height: 0 };
     return {
       pageCount: doc.getPageCount(),
+      pageWidthPt: Math.round(firstSize.width),
+      pageHeightPt: Math.round(firstSize.height),
       title: doc.getTitle() || '',
       author: doc.getAuthor() || '',
       subject: doc.getSubject() || '',
@@ -922,9 +1033,9 @@
   }
 
   async function repairOrFlattenPdf(file, options = {}, onProgress) {
-    const { mode = 'repair', dpi = 160, quality = 0.88 } = options;
-    if (mode === 'raster-flatten') {
-      return (await compressPdfRaster(file, { dpi, quality, stripMetadata: false }, onProgress)).blob;
+    const { mode = 'repair', dpi = 160, quality = 0.88, grayscale = false } = options;
+    if (mode === 'raster-flatten' || grayscale) {
+      return (await compressPdfRaster(file, { dpi, quality, grayscale, stripMetadata: false }, onProgress)).blob;
     }
     const { PDFDocument } = getPdfLib();
     const srcDoc = await PDFDocument.load(new Uint8Array(await file.arrayBuffer()), { ignoreEncryption: true });
@@ -938,7 +1049,7 @@
   }
 
   async function pdfToImages(file, options = {}, onProgress) {
-    const { format = 'png', dpi = 150, quality = 0.92, pageRange = 'all', background = '#FFFFFF' } = options;
+    const { format = 'png', dpi = 150, quality = 0.92, pageRange = 'all', background = '#FFFFFF', stitchLong = false } = options;
     const pdfDoc = await loadPdfJsDoc(file);
     const indices = parsePageRanges(pageRange, pdfDoc.numPages);
     if (!indices.length) throw new Error('No pages matched range.');
@@ -946,8 +1057,44 @@
     const scale = Math.max(0.5, dpi / 72);
     const mime = `image/${format === 'jpg' ? 'jpeg' : format}`;
     const ext = format === 'jpeg' ? 'jpg' : format;
-    const outputs = [];
 
+    if (stitchLong && indices.length > 1) {
+      const canvases = [];
+      let totalH = 0, maxW = 0;
+      const gap = 12;
+      for (let i = 0; i < indices.length; i++) {
+        const pageNum = indices[i] + 1;
+        if (onProgress) onProgress(i + 1, indices.length + 1, `Rendering page ${pageNum}…`);
+        await yieldToUI();
+        const { canvas } = await renderPdfPageToCanvas(pdfDoc, pageNum, { scale, background });
+        canvases.push(canvas);
+        maxW = Math.max(maxW, canvas.width);
+        totalH += canvas.height + (i > 0 ? gap : 0);
+      }
+      // Keep within browser canvas height limit (16384px)
+      const ratio = totalH > 16000 ? 16000 / totalH : 1;
+      const stitched = document.createElement('canvas');
+      stitched.width = Math.max(1, Math.round(maxW * ratio));
+      stitched.height = Math.max(1, Math.round(totalH * ratio));
+      const sctx = stitched.getContext('2d');
+      sctx.fillStyle = background === 'transparent' ? '#FFFFFF' : background;
+      sctx.fillRect(0, 0, stitched.width, stitched.height);
+      let curY = 0;
+      for (const c of canvases) {
+        const dw = Math.round(c.width * ratio);
+        const dh = Math.round(c.height * ratio);
+        sctx.drawImage(c, Math.round((stitched.width - dw) / 2), curY, dw, dh);
+        curY += dh + Math.round(gap * ratio);
+      }
+      if (onProgress) onProgress(indices.length + 1, indices.length + 1, 'Encoding stitched image…');
+      const blob = await new Promise((resolve, reject) => {
+        stitched.toBlob(b => b ? resolve(b) : reject(new Error('Long image encoding failed.')), mime, quality);
+      });
+      await pdfDoc.destroy?.();
+      return [{ pageNumber: 1, ext, blob, stitchedPages: indices.length }];
+    }
+
+    const outputs = [];
     for (let i = 0; i < indices.length; i++) {
       const pageNum = indices[i] + 1;
       if (onProgress) onProgress(i + 1, indices.length, `Page ${pageNum} · ${dpi} DPI…`);
@@ -1046,13 +1193,16 @@
 
   async function createVectorTextPdf(sections, options = {}) {
     const { PDFDocument, StandardFonts, rgb } = getPdfLib();
-    const { pageSize = 'a4', orientation = 'portrait', fontSize = 10.5, margin = 46, mono = false, title = '' } = options;
+    const { pageSize = 'a4', orientation = 'portrait', fontSize = 10.5, margin = 46, mono = false, fontFamily = '', title = '' } = options;
 
     const pdfDoc = await PDFDocument.create();
     if (title) pdfDoc.setTitle(title);
 
-    const fontRegular = await pdfDoc.embedFont(mono ? StandardFonts.Courier : StandardFonts.Helvetica);
-    const fontBold = await pdfDoc.embedFont(mono ? StandardFonts.CourierBold : StandardFonts.HelveticaBold);
+    const fam = mono ? 'Courier' : (fontFamily || 'Helvetica');
+    const regStd = fam === 'TimesRoman' ? StandardFonts.TimesRoman : fam === 'Courier' ? StandardFonts.Courier : StandardFonts.Helvetica;
+    const boldStd = fam === 'TimesRoman' ? StandardFonts.TimesRomanBold : fam === 'Courier' ? StandardFonts.CourierBold : StandardFonts.HelveticaBold;
+    const fontRegular = await pdfDoc.embedFont(regStd);
+    const fontBold = await pdfDoc.embedFont(boldStd);
     const base = PAGE_SIZES[pageSize] || PAGE_SIZES.a4;
     const [pageW, pageH] = orientation === 'landscape'
       ? [Math.max(base[0], base[1]), Math.min(base[0], base[1])]
@@ -1358,6 +1508,12 @@
             const cy = pH - a.y * pH - bh / 2;
             const align = a.align || 'left';
 
+            if (a.bgColor) {
+              const bg = hexToRgb01(a.bgColor);
+              const bo = rotateLocal(cx, cy, -bw / 2, -bh / 2, rotDeg);
+              page.drawRectangle({ x: bo.x, y: bo.y, width: bw, height: bh, color: rgb(bg.r, bg.g, bg.b), opacity, rotate: degrees(-rotDeg) });
+            }
+
             lines.forEach((ln, idx) => {
               if (!ln) return;
               const lw = font.widthOfTextAtSize(ln, size);
@@ -1367,9 +1523,24 @@
               const ly = bh / 2 - pad - (idx + 0.85) * lineH;
               const pt = rotateLocal(cx, cy, lx, ly, rotDeg);
               page.drawText(ln, { x: pt.x, y: pt.y, size, font, color: rgb(c.r, c.g, c.b), opacity, rotate: degrees(-rotDeg) });
+              if (a.underline && ln.trim()) {
+                const uLy = ly - size * 0.14;
+                const u1 = rotateLocal(cx, cy, lx, uLy, rotDeg);
+                const u2 = rotateLocal(cx, cy, lx + lw, uLy, rotDeg);
+                page.drawLine({ start: u1, end: u2, thickness: Math.max(0.8, size * 0.06), color: rgb(c.r, c.g, c.b), opacity });
+              }
             });
           } else if (a.type === 'image' && a.dataUrl) {
-            const blob = await (await fetch(a.dataUrl)).blob();
+            let blob = await (await fetch(a.dataUrl)).blob();
+            if (a.flipH) {
+              const bmp = await createImageBitmap(blob);
+              const fc = document.createElement('canvas');
+              fc.width = bmp.width; fc.height = bmp.height;
+              const fctx = fc.getContext('2d');
+              fctx.translate(fc.width, 0); fctx.scale(-1, 1); fctx.drawImage(bmp, 0, 0);
+              bmp.close?.();
+              blob = await new Promise(res => fc.toBlob(res, 'image/png'));
+            }
             const embedded = await embedImageBlobInPdf(pdfDoc, blob, { preserveTransparency: true });
             const bw = a.w * pW, bh = a.h * pH;
             const cx = (a.x + a.w / 2) * pW, cy = pH - (a.y + a.h / 2) * pH;

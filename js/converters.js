@@ -448,6 +448,29 @@
       const content = `<table>\n${head}\n${body}\n</table>`;
       return { blob: new Blob([content], { type: 'text/html' }), ext: 'html', preview: content };
     }
+    if (targetFormat === 'sql') {
+      if (!rows.length) return { blob: new Blob([''], { type: 'text/sql' }), ext: 'sql', preview: '' };
+      const cols = rows[0].map((c, idx) => String(c || `col_${idx + 1}`).trim().replace(/[^a-zA-Z0-9_]/g, '_') || `col_${idx + 1}`);
+      const stmts = rows.slice(1).map(r => {
+        const vals = cols.map((_, i) => {
+          const v = r[i];
+          if (v === '' || v === null || v === undefined) return 'NULL';
+          if (typeof v === 'number' || (/^-?\d+(\.\d+)?$/.test(String(v).trim()))) return String(v).trim();
+          return `'${String(v).replace(/'/g, "''")}'`;
+        });
+        return `INSERT INTO table_name (${cols.join(', ')}) VALUES (${vals.join(', ')});`;
+      });
+      const content = stmts.join('\n');
+      return { blob: new Blob([content], { type: 'text/sql' }), ext: 'sql', preview: content };
+    }
+    if (targetFormat === 'xml') {
+      if (!rows.length) return { blob: new Blob(['<rows/>'], { type: 'application/xml' }), ext: 'xml', preview: '<rows/>' };
+      const cols = rows[0].map((c, idx) => String(c || `col_${idx + 1}`).trim().replace(/[^a-zA-Z0-9_-]/g, '_').replace(/^[^a-zA-Z_]/, 'c_$&') || `col_${idx + 1}`);
+      const escXml = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      const items = rows.slice(1).map(r => `  <row>\n${cols.map((k, i) => `    <${k}>${escXml(r[i])}</${k}>`).join('\n')}\n  </row>`);
+      const content = `<?xml version="1.0" encoding="UTF-8"?>\n<rows>\n${items.join('\n')}\n</rows>`;
+      return { blob: new Blob([content], { type: 'application/xml' }), ext: 'xml', preview: content };
+    }
     throw new Error(`Unsupported target format: ${targetFormat}`);
   }
 

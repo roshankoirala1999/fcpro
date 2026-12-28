@@ -166,20 +166,24 @@
     return handles;
   }
 
+  let clipboardLayer = null;
+
   function renderAnnotationsToCtx(ctx, list, w, h, selectedId = null, opts = {}) {
     const { ripple = null, editingId = null, snapGuides = null, rotatingAngle = null } = opts || {};
 
-    // Magnetic center guides (Canva violet)
+    // Magnetic alignment guides (page center + layer-to-layer smart guides)
     if (snapGuides) {
       ctx.save();
       ctx.strokeStyle = '#7c3aed';
-      ctx.lineWidth = 1.2;
+      ctx.lineWidth = 1.25;
       ctx.setLineDash([4, 4]);
-      if (snapGuides.cx) {
-        ctx.beginPath(); ctx.moveTo(w / 2, 0); ctx.lineTo(w / 2, h); ctx.stroke();
+      const xs = Array.isArray(snapGuides.xLines) ? snapGuides.xLines : (snapGuides.cx ? [w / 2] : []);
+      const ys = Array.isArray(snapGuides.yLines) ? snapGuides.yLines : (snapGuides.cy ? [h / 2] : []);
+      for (const gx of xs) {
+        ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, h); ctx.stroke();
       }
-      if (snapGuides.cy) {
-        ctx.beginPath(); ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2); ctx.stroke();
+      for (const gy of ys) {
+        ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke();
       }
       ctx.restore();
     }
@@ -255,8 +259,17 @@
           ctx.stroke();
         } else if (a.type === 'text') {
           if (editingId !== a.id) {
+            if (a.bgColor) {
+              ctx.save();
+              ctx.fillStyle = a.bgColor;
+              ctx.beginPath();
+              ctx.roundRect(-hw, -hh, geom.bw, geom.bh, 4);
+              ctx.fill();
+              ctx.restore();
+            }
             const m = measureTextBox(ctx, a, w, h);
             ctx.font = m.fontStr;
+            ctx.fillStyle = color;
             ctx.textBaseline = 'top';
             const align = a.align || 'left';
             ctx.textAlign = align;
@@ -267,13 +280,32 @@
               ctx.fillText('Type here…', drawX, -hh + 4);
             } else {
               m.lines.forEach((line, idx) => {
-                ctx.fillText(line, drawX, -hh + 4 + idx * m.lineH);
+                const ly = -hh + 4 + idx * m.lineH;
+                ctx.fillText(line, drawX, ly);
+                if (a.underline && line.trim()) {
+                  const lw = ctx.measureText(line).width;
+                  const ux = align === 'center' ? -lw / 2 : align === 'right' ? drawX - lw : drawX;
+                  const uy = ly + m.size * 1.08;
+                  ctx.save();
+                  ctx.strokeStyle = color;
+                  ctx.lineWidth = Math.max(1.2, m.size * 0.065);
+                  ctx.beginPath();
+                  ctx.moveTo(ux, uy);
+                  ctx.lineTo(ux + lw, uy);
+                  ctx.stroke();
+                  ctx.restore();
+                }
               });
             }
           }
         } else if (a.type === 'image' && a.dataUrl) {
           const img = imgCache.get(a.dataUrl);
-          if (img) ctx.drawImage(img, -hw, -hh, geom.bw, geom.bh);
+          if (img) {
+            ctx.save();
+            if (a.flipH) ctx.scale(-1, 1);
+            ctx.drawImage(img, -hw, -hh, geom.bw, geom.bh);
+            ctx.restore();
+          }
         }
 
         // Canva-style selection frame & handles
@@ -418,6 +450,8 @@
       opacity: 1,
       bold: false,
       italic: false,
+      underline: false,
+      bgColor: '',
       align: 'left',
       fillShape: false,
       annotations: {},
@@ -543,6 +577,8 @@
       inlineEditor.style.fontSize = `${m.size * sx}px`;
       inlineEditor.style.fontWeight = a.bold ? '700' : '400';
       inlineEditor.style.fontStyle = a.italic ? 'italic' : 'normal';
+      inlineEditor.style.textDecoration = a.underline ? 'underline' : 'none';
+      inlineEditor.style.background = a.bgColor || 'rgba(255, 255, 255, 0.78)';
       inlineEditor.style.lineHeight = '1.28';
       inlineEditor.style.color = a.color || '#0f172a';
       inlineEditor.style.textAlign = a.align || 'left';
@@ -779,6 +815,8 @@
         fontSize: state.fontSize,
         bold: state.bold,
         italic: state.italic,
+        underline: state.underline,
+        bgColor: state.bgColor,
         align: state.align,
         color: state.color,
         opacity: state.opacity,
@@ -997,13 +1035,43 @@
         let dx = (pt.px - state.dragStart.px) / w;
         let dy = (pt.py - state.dragStart.py) / h;
 
-        // Magnetic snap to horizontal & vertical page center
+        // Smart Magnetic Snap: page center + other visible layers' centers & edges (Figma / Canva style)
         const nextCx = oGeom.cx + dx * w;
         const nextCy = oGeom.cy + dy * h;
-        const snap = { cx: false, cy: false };
-        if (Math.abs(nextCx - w / 2) < 6) { dx = (w / 2 - oGeom.cx) / w; snap.cx = true; }
-        if (Math.abs(nextCy - h / 2) < 6) { dy = (h / 2 - oGeom.cy) / h; snap.cy = true; }
-        state.snapGuides = (snap.cx || snap.cy) ? snap : null;
+        const hw = oGeom.bw / 2, hh = oGeom.bh / 2;
+        const xTargets = [w / 2];
+        const yTargets = [h / 2];
+        for (const other of getPageAnnots()) {
+          if (other.id === target.id || other.visible === false) continue;
+          const og = getBoxGeometry(other, w, h, ovCtx);
+          if (!og) continue;
+          xTargets.push(og.cx, og.cx - og.bw / 2, og.cx + og.bw / 2);
+          yTargets.push(og.cy, og.cy - og.bh / 2, og.cy + og.bh / 2);
+        }
+
+        const xLines = [], yLines = [];
+        let bestDxPx = null, bestSnapX = null;
+        for (const tx of xTargets) {
+          for (const candidate of [nextCx, nextCx - hw, nextCx + hw]) {
+            const diff = tx - candidate;
+            if (Math.abs(diff) < 5.5 && (bestDxPx === null || Math.abs(diff) < Math.abs(bestDxPx))) {
+              bestDxPx = diff; bestSnapX = tx;
+            }
+          }
+        }
+        if (bestDxPx !== null) { dx += bestDxPx / w; xLines.push(bestSnapX); }
+
+        let bestDyPx = null, bestSnapY = null;
+        for (const ty of yTargets) {
+          for (const candidate of [nextCy, nextCy - hh, nextCy + hh]) {
+            const diff = ty - candidate;
+            if (Math.abs(diff) < 5.5 && (bestDyPx === null || Math.abs(diff) < Math.abs(bestDyPx))) {
+              bestDyPx = diff; bestSnapY = ty;
+            }
+          }
+        }
+        if (bestDyPx !== null) { dy += bestDyPx / h; yLines.push(bestSnapY); }
+        state.snapGuides = (xLines.length || yLines.length) ? { xLines, yLines } : null;
 
         if (target.type === 'line' || target.type === 'arrow') {
           target.x1 = orig.x1 + dx; target.y1 = orig.y1 + dy;
@@ -1082,6 +1150,13 @@
       }
     }
 
+    function onStageWheel(e) {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        api.setZoom(state.zoom + (e.deltaY < 0 ? 0.12 : -0.12));
+      }
+    }
+
     overlayCanvas.addEventListener('mousedown', onPointerDown);
     overlayCanvas.addEventListener('dblclick', onDoubleClick);
     global.addEventListener('mousemove', onPointerMove);
@@ -1090,6 +1165,7 @@
     overlayCanvas.addEventListener('touchmove', onPointerMove, { passive: false });
     overlayCanvas.addEventListener('touchend', onPointerUp);
     stageWrap?.addEventListener('scroll', positionFloatBar, { passive: true });
+    stageWrap?.addEventListener('wheel', onStageWheel, { passive: false });
 
     const api = {
       state,
@@ -1147,6 +1223,46 @@
           positionInlineEditor();
           requestAnimationFrame(() => inlineEditor.focus());
         }
+      },
+      nudgeSelected(dxPx, dyPx) {
+        const sel = getSelectedAnnot();
+        if (!sel || sel.locked) return;
+        const dx = dxPx / Math.max(1, overlayCanvas.width);
+        const dy = dyPx / Math.max(1, overlayCanvas.height);
+        if (sel.type === 'line' || sel.type === 'arrow') {
+          sel.x1 += dx; sel.y1 += dy; sel.x2 += dx; sel.y2 += dy;
+        } else if (sel.type === 'draw') {
+          sel.points = sel.points.map(p => ({ x: p.x + dx, y: p.y + dy }));
+        } else {
+          sel.x += dx; sel.y += dy;
+        }
+        commitHistory();
+        redrawOverlay();
+      },
+      copySelected() {
+        const sel = getSelectedAnnot();
+        if (!sel) return;
+        clipboardLayer = JSON.parse(JSON.stringify(sel));
+        showToast('Layer copied', 'success', 1200);
+      },
+      pasteLayer() {
+        if (!clipboardLayer) return;
+        commitInlineEdit();
+        const copy = JSON.parse(JSON.stringify(clipboardLayer));
+        copy.id = crypto.randomUUID();
+        copy.locked = false;
+        if (copy.type === 'line' || copy.type === 'arrow') {
+          copy.x1 += 0.025; copy.y1 += 0.025; copy.x2 += 0.025; copy.y2 += 0.025;
+        } else if (copy.type === 'draw') {
+          copy.points = copy.points.map(p => ({ x: p.x + 0.025, y: p.y + 0.025 }));
+        } else {
+          copy.x = Math.min(0.88, copy.x + 0.025);
+          copy.y = Math.min(0.88, copy.y + 0.025);
+        }
+        getPageAnnots().push(copy);
+        state.selectedId = copy.id;
+        commitHistory();
+        redrawOverlay();
       },
       async goToPage(num) {
         const clamped = Math.max(1, Math.min(state.totalPages, num));
@@ -1317,6 +1433,7 @@
         overlayCanvas.removeEventListener('touchmove', onPointerMove);
         overlayCanvas.removeEventListener('touchend', onPointerUp);
         stageWrap?.removeEventListener('scroll', positionFloatBar);
+        stageWrap?.removeEventListener('wheel', onStageWheel);
         floatBar.remove();
         inlineEditor.remove();
         state.pdfDoc?.destroy?.();

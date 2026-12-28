@@ -436,11 +436,29 @@
 
       const ed = FCPro._activeEditor;
       if (ed && !inField) {
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); ed.undo(); }
-        else if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))) { e.preventDefault(); ed.redo(); }
-        else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') { e.preventDefault(); if (ed.state.selectedId) ed.duplicateById?.(ed.state.selectedId); }
-        else if (e.key === 'Enter' && ed.getSelected?.()?.type === 'text') { e.preventDefault(); ed.startInlineEdit?.(ed.state.selectedId, false); }
-        else if (e.key === 'Delete' || e.key === 'Backspace') ed.deleteSelected();
+        const mod = e.ctrlKey || e.metaKey;
+        const key = e.key.toLowerCase();
+        const sel = ed.getSelected?.();
+        if (mod && key === 'z' && !e.shiftKey) { e.preventDefault(); ed.undo(); }
+        else if (mod && (key === 'y' || (e.shiftKey && key === 'z'))) { e.preventDefault(); ed.redo(); }
+        else if (mod && key === 'd') { e.preventDefault(); if (ed.state.selectedId) ed.duplicateById?.(ed.state.selectedId); }
+        else if (mod && key === 'c' && sel) { e.preventDefault(); ed.copySelected?.(); }
+        else if (mod && key === 'v') { e.preventDefault(); ed.pasteLayer?.(); }
+        else if (mod && key === 'b' && sel?.type === 'text') { e.preventDefault(); ed.updateSelected?.({ bold: !sel.bold }, true); }
+        else if (mod && key === 'i' && sel?.type === 'text') { e.preventDefault(); ed.updateSelected?.({ italic: !sel.italic }, true); }
+        else if (mod && key === 'u' && sel?.type === 'text') { e.preventDefault(); ed.updateSelected?.({ underline: !sel.underline }, true); }
+        else if (!mod && !e.altKey && key === 't') { e.preventDefault(); ed.addTextCenter?.(); }
+        else if (!mod && e.key === '[' && sel) { e.preventDefault(); ed.moveLayer?.(sel.id, -1); }
+        else if (!mod && e.key === ']' && sel) { e.preventDefault(); ed.moveLayer?.(sel.id, 1); }
+        else if (e.key === 'Enter' && sel?.type === 'text') { e.preventDefault(); ed.startInlineEdit?.(sel.id, false); }
+        else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); ed.deleteSelected(); }
+        else if (sel && !sel.locked && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+          e.preventDefault();
+          const step = e.shiftKey ? 10 : 2;
+          const dx = e.key === 'ArrowRight' ? step : e.key === 'ArrowLeft' ? -step : 0;
+          const dy = e.key === 'ArrowDown' ? step : e.key === 'ArrowUp' ? -step : 0;
+          ed.nudgeSelected?.(dx, dy);
+        }
         else if (e.key === 'ArrowRight') ed.goToPage(ed.state.currentPage + 1);
         else if (e.key === 'ArrowLeft') ed.goToPage(ed.state.currentPage - 1);
       }

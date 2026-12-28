@@ -1,8 +1,11 @@
 /* ==========================================================================
    Toolkit Pro — Minimalist Live-Preview Document, Image, Data & Archive Tools
-   - Instant live previews on file load (DOCX, Excel/CSV, Text/MD, Images, Data)
-   - Live visual filter/rotate/flip preview in Image Converter
-   - Secondary controls neatly tucked inside collapsible ⚙ Settings drawers
+   - Word/Excel/Text→PDF: live preview, row search, quick MD toolbar, font theme
+   - Image Converter: live rotate/flip/filter preview + social/passport presets
+   - Image Compressor: Squoosh live Before/After slider + TinyPNG batch ZIP + KB chips
+   - Data Converter: TableConvert inline-editable cells + SQL/XML/JSON/XLSX/MD/HTML
+   - MD ↔ HTML: StackEdit formatting bar + scroll sync + live word/read-time
+   - ZIP Archive: create/extract + live search + in-browser file preview inside ZIP
    ========================================================================== */
 
 (function (global) {
@@ -33,8 +36,20 @@
     };
   }
 
+  function insertMdSnippet(ta, snippet, wrapEnd = '') {
+    const start = ta.selectionStart ?? ta.value.length;
+    const end = ta.selectionEnd ?? ta.value.length;
+    const sel = ta.value.slice(start, end);
+    const inserted = wrapEnd ? `${snippet}${sel || 'text'}${wrapEnd}` : `${snippet}${sel}`;
+    ta.value = ta.value.slice(0, start) + inserted + ta.value.slice(end);
+    ta.focus();
+    const pos = start + inserted.length;
+    ta.setSelectionRange(pos, pos);
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
   /* ----------------------------------------------------------------------
-     1. WORD (.DOCX) TO PDF (Instant Live Document Preview!)
+     1. WORD (.DOCX) TO PDF (Instant Live Document Preview + Word Count)
      ---------------------------------------------------------------------- */
   function mountDocxToPdf(root, { initialFiles = [], onChainTool }) {
     const { main, panel, progress, results } = makeTwoCol(root);
@@ -45,7 +60,7 @@
       sourceFile = file;
       main.innerHTML = `
         <div class="file-pill-bar">
-          <div class="toolbar-group"><strong>${escapeHtml(file.name)}</strong><span class="fmt-chip">${formatBytes(file.size)}</span></div>
+          <div class="toolbar-group"><strong>${escapeHtml(file.name)}</strong><span class="fmt-chip">${formatBytes(file.size)}</span><span class="fmt-chip" id="dx-words"></span></div>
           <button type="button" class="btn btn-secondary btn-xs" id="dx-ch">Change</button>
         </div>
         <div id="docx-preview" class="md-preview"><div style="display:flex;justify-content:center;padding:36px;"><div class="spinner dark"></div></div></div>
@@ -57,7 +72,13 @@
         if (global.mammoth) {
           const r = await global.mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() });
           const pv = main.querySelector('#docx-preview');
-          if (pv) pv.innerHTML = r.value || '<p style="color:var(--text-tertiary);">Empty document</p>';
+          if (pv) {
+            pv.innerHTML = r.value || '<p style="color:var(--text-tertiary);">Empty document</p>';
+            const txt = (pv.textContent || '').trim();
+            const wc = txt ? txt.split(/\s+/).length : 0;
+            const wb = main.querySelector('#dx-words');
+            if (wb) wb.textContent = `${wc.toLocaleString()} words`;
+          }
         }
       } catch (err) {
         const pv = main.querySelector('#docx-preview');
@@ -96,33 +117,46 @@
   }
 
   /* ----------------------------------------------------------------------
-     2. EXCEL / CSV TO PDF (Instant Live Multi-Sheet Table Preview!)
+     2. EXCEL / CSV TO PDF (Live Multi-Sheet Table Preview + Row Search!)
      ---------------------------------------------------------------------- */
   function mountExcelToPdf(root, { initialFiles = [], onChainTool }) {
     const { main, panel, progress, results } = makeTwoCol(root);
-    let sourceFile = null;
+    let sourceFile = null, currentRows = [], filterQ = '';
+
+    const renderTable = () => {
+      const box = main.querySelector('#xl-preview');
+      if (!box) return;
+      if (!currentRows.length) { box.innerHTML = '<div class="layer-empty">Empty sheet</div>'; return; }
+      const q = filterQ.trim().toLowerCase();
+      const bodyRows = q ? currentRows.slice(1).filter(r => r.some(c => String(c).toLowerCase().includes(q))) : currentRows.slice(1);
+      const stats = main.querySelector('#xl-stats');
+      if (stats) stats.textContent = `${bodyRows.length} × ${currentRows[0].length}`;
+      box.innerHTML = `<table class="data-table"><thead><tr>${currentRows[0].map(c => `<th>${escapeHtml(c)}</th>`).join('')}</tr></thead><tbody>${bodyRows.slice(0, 100).map(r => `<tr>${r.map(c => `<td>${escapeHtml(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+    };
 
     const loadFile = async (file) => {
-      sourceFile = file;
+      sourceFile = file; filterQ = '';
       main.innerHTML = `
         <div class="file-pill-bar">
-          <div class="toolbar-group"><strong>${escapeHtml(file.name)}</strong><span class="fmt-chip">${formatBytes(file.size)}</span></div>
-          <button type="button" class="btn btn-secondary btn-xs" id="xl-ch">Change</button>
+          <div class="toolbar-group"><strong>${escapeHtml(file.name)}</strong><span class="fmt-chip" id="xl-stats">${formatBytes(file.size)}</span></div>
+          <div class="toolbar-group">
+            <input type="search" class="input" id="xl-filter" placeholder="Filter rows…" style="width:155px;padding:5px 9px;font-size:0.78rem;">
+            <button type="button" class="btn btn-secondary btn-xs" id="xl-ch">Change</button>
+          </div>
         </div>
         <div id="xl-tabs" class="toolbar-group" style="margin-bottom:10px;"></div>
         <div id="xl-preview" class="table-preview-wrap"><div style="display:flex;justify-content:center;padding:36px;"><div class="spinner dark"></div></div></div>
       `;
-      main.querySelector('#xl-ch').addEventListener('click', () => { sourceFile = null; results.innerHTML = ''; renderEmpty(); panel.querySelector('#xl-run').disabled = true; });
+      main.querySelector('#xl-filter').addEventListener('input', e => { filterQ = e.target.value; renderTable(); });
+      main.querySelector('#xl-ch').addEventListener('click', () => { sourceFile = null; currentRows = []; results.innerHTML = ''; renderEmpty(); panel.querySelector('#xl-run').disabled = true; });
       panel.querySelector('#xl-run').disabled = false;
 
       try {
         if (global.XLSX) {
           const wb = global.XLSX.read(await file.arrayBuffer(), { type: 'array' });
-          const renderSheet = (name) => {
-            const rows = global.XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: '' });
-            const box = main.querySelector('#xl-preview');
-            if (!rows.length) { box.innerHTML = '<div class="layer-empty">Empty sheet</div>'; return; }
-            box.innerHTML = `<table class="data-table"><thead><tr>${rows[0].map(c => `<th>${escapeHtml(c)}</th>`).join('')}</tr></thead><tbody>${rows.slice(1, 80).map(r => `<tr>${r.map(c => `<td>${escapeHtml(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+          const selectSheet = (name) => {
+            currentRows = global.XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: '' });
+            renderTable();
           };
           const tabs = main.querySelector('#xl-tabs');
           if (wb.SheetNames.length > 1) {
@@ -130,10 +164,10 @@
             tabs.querySelectorAll('[data-sh]').forEach(b => b.addEventListener('click', () => {
               tabs.querySelectorAll('[data-sh]').forEach(x => { x.classList.remove('btn-primary'); x.classList.add('btn-secondary'); });
               b.classList.remove('btn-secondary'); b.classList.add('btn-primary');
-              renderSheet(b.dataset.sh);
+              selectSheet(b.dataset.sh);
             }));
           }
-          renderSheet(wb.SheetNames[0]);
+          selectSheet(wb.SheetNames[0]);
         }
       } catch (err) {
         const box = main.querySelector('#xl-preview');
@@ -173,7 +207,7 @@
   }
 
   /* ----------------------------------------------------------------------
-     3. TEXT / MD / HTML / CODE TO PDF (Live Rendered Preview!)
+     3. TEXT / MD / HTML / CODE TO PDF (Quick MD Bar + Live Preview + Font Theme)
      ---------------------------------------------------------------------- */
   function mountTextToPdf(root, { initialFiles = [], onChainTool }) {
     const { main, panel, progress, results } = makeTwoCol(root);
@@ -181,12 +215,23 @@
 
     main.innerHTML = `
       <div class="toolbar-strip">
-        <strong>Editor</strong>
-        <label class="btn btn-secondary btn-xs" style="cursor:pointer;">Open File
-          <input type="file" class="sr-only" id="tx-file" accept=".txt,.md,.markdown,.html,.htm,.log,.json,.js,.py,.css,.xml,.yaml,.yml,.sql">
-        </label>
+        <div class="toolbar-group" id="tx-md-bar">
+          <button type="button" class="md-fmt-btn" data-sn="# " title="Heading">H1</button>
+          <button type="button" class="md-fmt-btn" data-sn="**" data-end="**" title="Bold"><strong>B</strong></button>
+          <button type="button" class="md-fmt-btn" data-sn="*" data-end="*" title="Italic"><em>I</em></button>
+          <button type="button" class="md-fmt-btn" data-sn="- " title="Bullet List">• List</button>
+          <button type="button" class="md-fmt-btn" data-sn="| Col 1 | Col 2 |\n| --- | --- |\n| Val 1 | Val 2 |\n" title="Table">⊞</button>
+          <button type="button" class="md-fmt-btn" data-sn="\`\`\`\n" data-end="\n\`\`\`" title="Code">&lt;/&gt;</button>
+          <button type="button" class="md-fmt-btn" data-sn="\n---\n" title="Divider">—</button>
+        </div>
+        <div class="toolbar-group">
+          <span class="fmt-chip" id="tx-stats">0 words</span>
+          <label class="btn btn-secondary btn-xs" style="cursor:pointer;">Open File
+            <input type="file" class="sr-only" id="tx-file" accept=".txt,.md,.markdown,.html,.htm,.log,.json,.js,.py,.css,.xml,.yaml,.yml,.sql">
+          </label>
+        </div>
       </div>
-      <textarea class="textarea" id="tx-input" style="min-height:210px;" placeholder="# Title&#10;&#10;Write or paste Markdown, HTML, text, or code…"></textarea>
+      <textarea class="textarea" id="tx-input" style="min-height:200px;" placeholder="# Title&#10;&#10;Write or paste Markdown, HTML, text, or code…"></textarea>
       <div class="live-preview-wrap" style="margin-top:12px;">
         <div class="live-preview-bar">Live Preview</div>
         <div class="md-preview" id="tx-preview" style="min-height:140px;"></div>
@@ -206,7 +251,10 @@
       <details class="tool-settings">
         <summary>⚙ Settings</summary>
         <div class="tool-settings-body">
-          <div class="field"><label class="field-label">Filename</label><input class="input" id="tx-name" value="document"></div>
+          <div class="row-2">
+            <div class="field"><label class="field-label">Filename</label><input class="input" id="tx-name" value="document"></div>
+            <div class="field"><label class="field-label">Font</label><select class="select" id="tx-font"><option value="Helvetica">Clean Sans</option><option value="TimesRoman">Classic Serif</option><option value="Courier">Code Mono</option></select></div>
+          </div>
           <div class="row-2">
             <div class="field"><label class="field-label">Size</label><select class="select" id="tx-size"><option value="a4">A4</option><option value="letter">Letter</option><option value="legal">Legal</option></select></div>
             <div class="field"><label class="field-label">Orientation</label><select class="select" id="tx-orient"><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select></div>
@@ -220,9 +268,16 @@
       <button type="button" class="btn btn-primary btn-lg btn-block" id="tx-run">Export PDF</button>
     `;
 
+    const ta = main.querySelector('#tx-input');
+    main.querySelectorAll('#tx-md-bar [data-sn]').forEach(b => b.addEventListener('click', () => {
+      insertMdSnippet(ta, b.dataset.sn.replace(/\\n/g, '\n'), (b.dataset.end || '').replace(/\\n/g, '\n'));
+    }));
+
     const refreshPreview = () => {
-      const raw = main.querySelector('#tx-input').value;
+      const raw = ta.value;
       const pv = main.querySelector('#tx-preview');
+      const wc = raw.trim() ? raw.trim().split(/\s+/).length : 0;
+      main.querySelector('#tx-stats').textContent = `${wc.toLocaleString()} words`;
       if (!raw.trim()) {
         pv.innerHTML = '<span style="color:var(--text-tertiary);font-size:0.84rem;">Preview appears as you type…</span>';
         return;
@@ -236,15 +291,16 @@
     const setMode = (m) => {
       mode = m;
       panel.querySelectorAll('[data-txm]').forEach(b => b.classList.toggle('active', b.dataset.txm === m));
+      main.querySelector('#tx-md-bar').style.visibility = m === 'md' ? 'visible' : 'hidden';
       refreshPreview();
     };
     panel.querySelectorAll('[data-txm]').forEach(b => b.addEventListener('click', () => setMode(b.dataset.txm)));
-    main.querySelector('#tx-input').addEventListener('input', refreshPreview);
+    ta.addEventListener('input', refreshPreview);
 
     const loadFile = async (f) => {
       currentName = getBaseName(f.name);
       panel.querySelector('#tx-name').value = currentName;
-      main.querySelector('#tx-input').value = await f.text();
+      ta.value = await f.text();
       const det = detectFileType(f);
       if (det === 'md') setMode('md');
       else if (det === 'html') setMode('html');
@@ -253,12 +309,19 @@
     };
     main.querySelector('#tx-file').addEventListener('change', e => { if (e.target.files?.[0]) loadFile(e.target.files[0]); e.target.value = ''; });
     panel.querySelector('#tx-run').addEventListener('click', async () => {
-      const content = main.querySelector('#tx-input').value;
+      const content = ta.value;
       if (!content.trim()) return showToast('Enter content first.', 'warning');
       const btn = panel.querySelector('#tx-run'); btn.disabled = true;
       const tracker = ui.createProgressTracker(progress); tracker.update(1, 2, 'Exporting…');
       try {
-        const blob = await conv.textOrMarkupToPdf(content, mode, { pageSize: panel.querySelector('#tx-size').value, orientation: panel.querySelector('#tx-orient').value, fontSize: parseFloat(panel.querySelector('#tx-fs').value) || 10.5, margin: parseFloat(panel.querySelector('#tx-m').value) || 46, title: panel.querySelector('#tx-name').value || currentName });
+        const blob = await conv.textOrMarkupToPdf(content, mode, {
+          pageSize: panel.querySelector('#tx-size').value,
+          orientation: panel.querySelector('#tx-orient').value,
+          fontFamily: panel.querySelector('#tx-font').value,
+          fontSize: parseFloat(panel.querySelector('#tx-fs').value) || 10.5,
+          margin: parseFloat(panel.querySelector('#tx-m').value) || 46,
+          title: panel.querySelector('#tx-name').value || currentName
+        });
         tracker.done('Done'); setTimeout(() => tracker.remove(), 600);
         ui.renderResultsCenter(results, { headline: 'PDF Exported', outputs: [{ originalName: `${panel.querySelector('#tx-name').value || currentName}.pdf`, ext: 'pdf', blob }], onChainTool });
       } catch (err) { tracker.remove(); showToast(err.message, 'error'); }
@@ -269,7 +332,7 @@
   }
 
   /* ----------------------------------------------------------------------
-     4. IMAGE CONVERTER (Live Visual Filter / Rotate / Flip Preview!)
+     4. IMAGE CONVERTER (Live Filter/Rotate/Flip Preview + Social/Doc Presets)
      ---------------------------------------------------------------------- */
   function mountImageConverter(root, { initialFiles = [], onChainTool }) {
     const { main, panel, progress, results } = makeTwoCol(root);
@@ -336,7 +399,14 @@
         <summary>⚙ Settings (Resize · Rotate · Filter)</summary>
         <div class="tool-settings-body">
           <div class="field"><label class="field-label"><span>Quality</span><span class="range-value" id="ic-qv">92%</span></label><input type="range" class="range" id="ic-q" min="15" max="100" value="92"></div>
-          <div class="field"><label class="field-label">Resize</label>
+          <div class="field"><label class="field-label">Size Preset</label>
+            <div class="quick-chips" style="margin-bottom:8px;">
+              <button type="button" class="qchip" data-icp="orig">Original</button>
+              <button type="button" class="qchip" data-icp="hd">HD 1920</button>
+              <button type="button" class="qchip" data-icp="sq">1080×1080</button>
+              <button type="button" class="qchip" data-icp="pp">Passport 600</button>
+              <button type="button" class="qchip" data-icp="ico">64×64</button>
+            </div>
             <select class="select" id="ic-rm"><option value="original">Original</option><option value="percent">Percent (%)</option><option value="maxWidth">Max Width</option><option value="exact">Exact W × H</option></select>
           </div>
           <div id="ic-pct-w" class="field hidden"><input type="number" class="input" id="ic-pct" min="5" max="400" value="50" placeholder="%"></div>
@@ -355,17 +425,28 @@
       <button type="button" class="btn btn-primary btn-lg btn-block" id="ic-run" disabled>Convert Images</button>
     `;
 
+    const syncResizeInputs = () => {
+      const m = panel.querySelector('#ic-rm').value;
+      panel.querySelector('#ic-pct-w').classList.toggle('hidden', m !== 'percent');
+      panel.querySelector('#ic-mw-w').classList.toggle('hidden', m !== 'maxWidth');
+      panel.querySelector('#ic-ex-w').classList.toggle('hidden', m !== 'exact');
+    };
+    panel.querySelectorAll('[data-icp]').forEach(b => b.addEventListener('click', () => {
+      const p = b.dataset.icp;
+      if (p === 'orig') panel.querySelector('#ic-rm').value = 'original';
+      else if (p === 'hd') { panel.querySelector('#ic-rm').value = 'maxWidth'; panel.querySelector('#ic-mw').value = 1920; }
+      else if (p === 'sq') { panel.querySelector('#ic-rm').value = 'exact'; panel.querySelector('#ic-w').value = 1080; panel.querySelector('#ic-h').value = 1080; }
+      else if (p === 'pp') { panel.querySelector('#ic-rm').value = 'exact'; panel.querySelector('#ic-w').value = 600; panel.querySelector('#ic-h').value = 600; }
+      else if (p === 'ico') { panel.querySelector('#ic-rm').value = 'exact'; panel.querySelector('#ic-w').value = 64; panel.querySelector('#ic-h').value = 64; }
+      syncResizeInputs();
+    }));
+
     panel.querySelectorAll('[data-icf]').forEach(b => b.addEventListener('click', () => {
       panel.querySelectorAll('[data-icf]').forEach(x => x.classList.remove('active'));
       b.classList.add('active'); fmt = b.dataset.icf;
     }));
     panel.querySelector('#ic-q').addEventListener('input', e => { panel.querySelector('#ic-qv').textContent = `${e.target.value}%`; });
-    panel.querySelector('#ic-rm').addEventListener('change', e => {
-      const m = e.target.value;
-      panel.querySelector('#ic-pct-w').classList.toggle('hidden', m !== 'percent');
-      panel.querySelector('#ic-mw-w').classList.toggle('hidden', m !== 'maxWidth');
-      panel.querySelector('#ic-ex-w').classList.toggle('hidden', m !== 'exact');
-    });
+    panel.querySelector('#ic-rm').addEventListener('change', syncResizeInputs);
     ['#ic-rot', '#ic-flt', '#ic-fh', '#ic-fv'].forEach(sel => panel.querySelector(sel).addEventListener('change', applyLiveThumbTransforms));
 
     panel.querySelector('#ic-run').addEventListener('click', async () => {
@@ -390,71 +471,120 @@
   }
 
   /* ----------------------------------------------------------------------
-     5. IMAGE COMPRESSOR (Live Before/After Slider + Clean Settings Drawer)
+     5. IMAGE COMPRESSOR (Squoosh Live Slider + TinyPNG Batch Multi-Image ZIP!)
      ---------------------------------------------------------------------- */
   function mountImageCompressor(root, { initialFiles = [], onChainTool }) {
-    const { main, panel, results } = makeTwoCol(root);
-    let sourceFile = null, origUrl = null, timer = null;
+    const { main, panel, progress, results } = makeTwoCol(root);
+    let queue = [], activeIdx = 0, timer = null, lastPreviewRes = null;
+
+    const getOpts = () => ({
+      format: panel.querySelector('#imc-fmt').value,
+      quality: parseInt(panel.querySelector('#imc-q').value, 10) / 100,
+      maxWidth: parseInt(panel.querySelector('#imc-mw').value, 10) || 0,
+      targetKB: parseFloat(panel.querySelector('#imc-kb').value) || 0
+    });
 
     const refreshPreview = () => {
-      if (!sourceFile) return;
+      const cur = queue[activeIdx];
+      if (!cur) return;
       clearTimeout(timer);
       timer = setTimeout(async () => {
-        const res = await conv.compressImageSmart(sourceFile, {
-          format: panel.querySelector('#imc-fmt').value,
-          quality: parseInt(panel.querySelector('#imc-q').value, 10) / 100,
-          maxWidth: parseInt(panel.querySelector('#imc-mw').value, 10) || 0,
-          targetKB: parseFloat(panel.querySelector('#imc-kb').value) || 0
-        });
+        const res = await conv.compressImageSmart(cur.file, getOpts());
+        lastPreviewRes = res;
         const afterUrl = trackUrl(res.blob);
-        const pct = Math.round((1 - res.blob.size / sourceFile.size) * 100);
+        const pct = Math.round((1 - res.blob.size / cur.file.size) * 100);
         const imgAfter = main.querySelector('#cmp-after-img');
         if (imgAfter) imgAfter.src = afterUrl;
         const meter = main.querySelector('#imc-meter');
         if (meter) {
           meter.innerHTML = `
             <div class="size-meter-row">
-              <span>${formatBytes(sourceFile.size)} → <strong>${formatBytes(res.blob.size)}</strong></span>
+              <span>${formatBytes(cur.file.size)} → <strong>${formatBytes(res.blob.size)}</strong></span>
               <span class="savings-badge ${pct < 0 ? 'warn' : ''}">${pct >= 0 ? `-${pct}%` : `+${Math.abs(pct)}%`} · ${res.ext.toUpperCase()}</span>
             </div>
-            <div class="size-bar-track"><div class="size-bar-fill ${pct < 0 ? 'larger' : ''}" style="width:${Math.min(100, Math.max(4, Math.round((res.blob.size / sourceFile.size) * 100)))}%;"></div></div>
+            <div class="size-bar-track"><div class="size-bar-fill ${pct < 0 ? 'larger' : ''}" style="width:${Math.min(100, Math.max(4, Math.round((res.blob.size / cur.file.size) * 100)))}%;"></div></div>
           `;
         }
-        panel.querySelector('#imc-run').onclick = () => {
-          ui.renderResultsCenter(results, { headline: 'Image Compressed', defaultSuffix: '_compressed', outputs: [{ originalName: sourceFile.name, ext: res.ext, blob: res.blob, originalSize: sourceFile.size, note: `${res.width}×${res.height}` }], onChainTool });
-        };
-      }, 180);
+      }, 160);
     };
 
-    const loadFile = (file) => {
-      if (!isImageType(detectFileType(file))) return showToast('Image files only.', 'warning');
-      sourceFile = file; origUrl = trackUrl(file);
+    const renderWorkspace = () => {
+      if (!queue.length) {
+        ui.renderDropZone(main, { title: 'Drop 1 or more images', desc: 'JPG · PNG · WEBP · AVIF', accept: '.jpg,.jpeg,.png,.webp,.bmp', multiple: true, id: 'imc-drop' }, addFiles);
+        panel.querySelector('#imc-run').disabled = true;
+        panel.querySelector('#imc-run').textContent = 'Save Image';
+        return;
+      }
+      if (activeIdx >= queue.length) activeIdx = 0;
+      const cur = queue[activeIdx];
+
       main.innerHTML = `
-        <div class="file-pill-bar"><strong>${escapeHtml(file.name)}</strong><button type="button" class="btn btn-secondary btn-xs" id="imc-ch">Change</button></div>
+        <div class="file-pill-bar">
+          <div class="toolbar-group"><strong>${escapeHtml(cur.file.name)}</strong>${queue.length > 1 ? `<span class="fmt-chip">${activeIdx + 1} / ${queue.length}</span>` : ''}</div>
+          <div class="toolbar-group">
+            <label class="btn btn-secondary btn-xs" style="cursor:pointer;">+ Add<input type="file" class="sr-only" id="imc-add" accept="image/*" multiple></label>
+            <button type="button" class="btn btn-secondary btn-xs" id="imc-ch">Clear</button>
+          </div>
+        </div>
+        ${queue.length > 1 ? `<div class="batch-strip" id="imc-strip"></div>` : ''}
         <div class="size-meter" id="imc-meter"><div class="spinner dark"></div></div>
         <div class="compare-box">
           <div class="compare-inner">
-            <img src="${origUrl}" alt="Original">
-            <div class="compare-after-wrap" id="cmp-after-wrap"><img id="cmp-after-img" src="${origUrl}" alt="Compressed"></div>
+            <img src="${cur.url}" alt="Original">
+            <div class="compare-after-wrap" id="cmp-after-wrap"><img id="cmp-after-img" src="${cur.url}" alt="Compressed"></div>
             <div class="compare-handle" id="cmp-handle"></div>
             <span class="compare-label left">Before</span><span class="compare-label right">After</span>
             <input type="range" class="compare-range" id="cmp-slider" min="0" max="100" value="50" aria-label="Compare">
           </div>
         </div>
       `;
-      main.querySelector('#imc-ch').addEventListener('click', () => { sourceFile = null; results.innerHTML = ''; renderEmpty(); panel.querySelector('#imc-run').disabled = true; });
+
+      const strip = main.querySelector('#imc-strip');
+      if (strip) {
+        queue.forEach((item, idx) => {
+          const pill = document.createElement('button');
+          pill.type = 'button';
+          pill.className = `batch-thumb ${idx === activeIdx ? 'active' : ''}`;
+          pill.innerHTML = `<img src="${item.url}" alt="${escapeHtml(item.file.name)}"><span>${escapeHtml(item.file.name.slice(0, 12))}</span>`;
+          pill.addEventListener('click', () => { activeIdx = idx; renderWorkspace(); });
+          strip.appendChild(pill);
+        });
+      }
+
+      main.querySelector('#imc-add').addEventListener('change', e => { if (e.target.files?.length) addFiles([...e.target.files]); e.target.value = ''; });
+      main.querySelector('#imc-ch').addEventListener('click', () => { queue = []; results.innerHTML = ''; renderWorkspace(); });
       main.querySelector('#cmp-slider').addEventListener('input', e => {
         main.querySelector('#cmp-after-wrap').style.clipPath = `inset(0 0 0 ${e.target.value}%)`;
         main.querySelector('#cmp-handle').style.left = `${e.target.value}%`;
       });
-      panel.querySelector('#imc-run').disabled = false;
+
+      const runBtn = panel.querySelector('#imc-run');
+      runBtn.disabled = false;
+      runBtn.textContent = queue.length > 1 ? `Compress ${queue.length} Images` : 'Save Image';
       refreshPreview();
     };
-    const renderEmpty = () => ui.renderDropZone(main, { title: 'Drop an image', desc: '', accept: '.jpg,.jpeg,.png,.webp,.bmp', id: 'imc-drop' }, f => loadFile(f[0]));
+
+    const addFiles = (newFiles) => {
+      for (const f of newFiles) {
+        if (isImageType(detectFileType(f))) queue.push({ id: crypto.randomUUID(), file: f, url: trackUrl(f) });
+        else showToast(`Images only: ${f.name}`, 'warning');
+      }
+      renderWorkspace();
+    };
 
     panel.innerHTML = `
       <div class="field"><label class="field-label"><span>Quality</span><span class="range-value" id="imc-qv">80%</span></label><input type="range" class="range" id="imc-q" min="10" max="98" value="80"></div>
-      <div class="field"><label class="field-label">Target KB</label><input type="number" class="input" id="imc-kb" min="0" placeholder="Auto"></div>
+      <div class="field">
+        <label class="field-label">Target KB</label>
+        <input type="number" class="input" id="imc-kb" min="0" placeholder="Auto" style="margin-bottom:7px;">
+        <div class="quick-chips">
+          <button type="button" class="qchip" data-ikb="">Auto</button>
+          <button type="button" class="qchip" data-ikb="50">50 KB</button>
+          <button type="button" class="qchip" data-ikb="100">100 KB</button>
+          <button type="button" class="qchip" data-ikb="200">200 KB</button>
+          <button type="button" class="qchip" data-ikb="500">500 KB</button>
+        </div>
+      </div>
       <details class="tool-settings">
         <summary>⚙ Settings</summary>
         <div class="tool-settings-body">
@@ -470,24 +600,61 @@
       <button type="button" class="btn btn-primary btn-lg btn-block" id="imc-run" disabled>Save Image</button>
     `;
 
+    panel.querySelectorAll('[data-ikb]').forEach(b => b.addEventListener('click', () => {
+      panel.querySelector('#imc-kb').value = b.dataset.ikb;
+      refreshPreview();
+    }));
     ['#imc-fmt', '#imc-kb', '#imc-mw'].forEach(sel => panel.querySelector(sel).addEventListener('input', refreshPreview));
     panel.querySelector('#imc-q').addEventListener('input', e => { panel.querySelector('#imc-qv').textContent = `${e.target.value}%`; refreshPreview(); });
-    renderEmpty(); if (initialFiles.length) loadFile(initialFiles[0]);
+
+    panel.querySelector('#imc-run').addEventListener('click', async () => {
+      if (!queue.length) return;
+      const btn = panel.querySelector('#imc-run'); btn.disabled = true;
+      const opts = getOpts();
+      try {
+        if (queue.length === 1 && lastPreviewRes) {
+          const item = queue[0];
+          ui.renderResultsCenter(results, {
+            headline: 'Image Compressed', defaultSuffix: '_compressed',
+            outputs: [{ originalName: item.file.name, ext: lastPreviewRes.ext, blob: lastPreviewRes.blob, originalSize: item.file.size, note: `${lastPreviewRes.width}×${lastPreviewRes.height}` }],
+            onChainTool
+          });
+        } else {
+          const tracker = ui.createProgressTracker(progress);
+          const outputs = [];
+          for (let i = 0; i < queue.length; i++) {
+            const item = queue[i];
+            tracker.update(i + 1, queue.length, item.file.name);
+            await yieldToUI();
+            const res = await conv.compressImageSmart(item.file, opts);
+            outputs.push({ originalName: item.file.name, ext: res.ext, blob: res.blob, originalSize: item.file.size, note: `${res.width}×${res.height}` });
+          }
+          tracker.done('Done'); setTimeout(() => tracker.remove(), 600);
+          ui.renderResultsCenter(results, { headline: `${outputs.length} Compressed`, defaultSuffix: '_compressed', outputs, zipName: 'compressed_images.zip', onChainTool });
+        }
+      } catch (err) { showToast(err.message, 'error'); }
+      finally { btn.disabled = false; }
+    });
+
+    renderWorkspace(); if (initialFiles.length) addFiles(initialFiles);
   }
 
   /* ----------------------------------------------------------------------
-     6. DATA CONVERTER (Live Table + Live Output Preview + Copy!)
+     6. DATA CONVERTER (TableConvert Inline-Editable Table + SQL/XML/JSON/XLSX!)
      ---------------------------------------------------------------------- */
   function mountDataConverter(root, { initialFiles = [] }) {
     const { main, panel, results } = makeTwoCol(root);
-    let parsed = null, sourceName = 'data', targetFmt = 'json', lastOut = null;
+    let parsed = null, sourceName = 'data', targetFmt = 'json', lastOut = null, viewMode = 'table';
 
     main.innerHTML = `
       <div class="toolbar-strip">
-        <strong>Input</strong>
-        <label class="btn btn-secondary btn-xs" style="cursor:pointer;">Open File<input type="file" class="sr-only" id="dc-file" accept=".csv,.tsv,.json,.xlsx,.xls,.ods"></label>
+        <div class="toolbar-group"><strong>Input</strong><span class="fmt-chip hidden" id="dc-dims"></span></div>
+        <div class="toolbar-group">
+          <button type="button" class="btn btn-secondary btn-xs" id="dc-sample">Sample</button>
+          <label class="btn btn-secondary btn-xs" style="cursor:pointer;">Open File<input type="file" class="sr-only" id="dc-file" accept=".csv,.tsv,.json,.xlsx,.xls,.ods"></label>
+        </div>
       </div>
-      <textarea class="textarea" id="dc-input" style="min-height:130px;" placeholder="Paste CSV, TSV, or JSON…"></textarea>
+      <textarea class="textarea" id="dc-input" style="min-height:120px;" placeholder="Paste CSV, TSV, or JSON…"></textarea>
       <div class="toolbar-strip" style="margin-top:12px;margin-bottom:6px;">
         <div class="seg-group" id="dc-view-seg" style="max-width:220px;">
           <button type="button" class="seg-btn active" data-dcv="table">Table</button>
@@ -505,31 +672,65 @@
           <button type="button" class="seg-btn active" data-dcf="json">JSON</button>
           <button type="button" class="seg-btn" data-dcf="xlsx">XLSX</button>
           <button type="button" class="seg-btn" data-dcf="csv">CSV</button>
+          <button type="button" class="seg-btn" data-dcf="tsv">TSV</button>
         </div>
         <div class="seg-group">
-          <button type="button" class="seg-btn" data-dcf="tsv">TSV</button>
           <button type="button" class="seg-btn" data-dcf="md">MD</button>
           <button type="button" class="seg-btn" data-dcf="html">HTML</button>
+          <button type="button" class="seg-btn" data-dcf="sql">SQL</button>
+          <button type="button" class="seg-btn" data-dcf="xml">XML</button>
         </div>
       </div>
       <button type="button" class="btn btn-primary btn-lg btn-block" id="dc-run">Download</button>
     `;
 
-    let viewMode = 'table';
-    const renderViews = () => {
-      const tbl = main.querySelector('#dc-preview');
+    const rebuildJsonFromRows = () => {
+      if (!parsed?.rows?.length) return;
+      const headers = parsed.rows[0].map((h, i) => String(h || `col_${i + 1}`));
+      parsed.json = parsed.rows.slice(1).map(r => {
+        const obj = {};
+        headers.forEach((h, i) => { obj[h] = r[i] ?? ''; });
+        return obj;
+      });
+    };
+
+    const refreshOutputOnly = () => {
       const outEl = main.querySelector('#dc-out-preview');
       const copyBtn = main.querySelector('#dc-copy');
-      if (!parsed?.rows?.length) {
-        tbl.innerHTML = '<div class="layer-empty">Paste data or open a file to preview</div>';
-        outEl.value = ''; copyBtn.classList.add('hidden'); return;
-      }
-      tbl.innerHTML = `<table class="data-table"><thead><tr>${parsed.rows[0].map(c => `<th>${escapeHtml(c)}</th>`).join('')}</tr></thead><tbody>${parsed.rows.slice(1, 51).map(r => `<tr>${r.map(c => `<td>${escapeHtml(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+      if (!parsed?.rows?.length) { outEl.value = ''; copyBtn.classList.add('hidden'); return; }
       try {
         lastOut = conv.convertDataRows(parsed.rows, parsed.json, targetFmt);
         outEl.value = lastOut.preview ?? `(${targetFmt.toUpperCase()} binary ready — ${parsed.rows.length} rows)`;
         copyBtn.classList.toggle('hidden', !lastOut.preview);
       } catch (_) {}
+    };
+
+    const renderViews = () => {
+      const tbl = main.querySelector('#dc-preview');
+      const outEl = main.querySelector('#dc-out-preview');
+      const dims = main.querySelector('#dc-dims');
+      if (!parsed?.rows?.length) {
+        tbl.innerHTML = '<div class="layer-empty">Paste data or click Sample to edit &amp; convert</div>';
+        dims.classList.add('hidden');
+        refreshOutputOnly();
+        return;
+      }
+      dims.textContent = `${parsed.rows.length - 1} rows × ${parsed.rows[0].length} cols`;
+      dims.classList.remove('hidden');
+
+      tbl.innerHTML = `<table class="data-table"><thead><tr>${parsed.rows[0].map((c, ci) => `<th contenteditable="true" data-r="0" data-c="${ci}">${escapeHtml(c)}</th>`).join('')}</tr></thead><tbody>${parsed.rows.slice(1, 51).map((r, ri) => `<tr>${r.map((c, ci) => `<td contenteditable="true" data-r="${ri + 1}" data-c="${ci}">${escapeHtml(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+      tbl.querySelectorAll('[contenteditable]').forEach(cell => {
+        cell.addEventListener('input', () => {
+          const ri = parseInt(cell.dataset.r, 10), ci = parseInt(cell.dataset.c, 10);
+          if (parsed?.rows?.[ri]) {
+            parsed.rows[ri][ci] = cell.textContent;
+            rebuildJsonFromRows();
+            refreshOutputOnly();
+          }
+        });
+      });
+
+      refreshOutputOnly();
       tbl.classList.toggle('hidden', viewMode !== 'table');
       outEl.classList.toggle('hidden', viewMode !== 'output');
     };
@@ -540,13 +741,17 @@
       try { parsed = await conv.parseDataInput(raw, 'auto'); renderViews(); } catch (_) {}
     };
 
+    main.querySelector('#dc-sample').addEventListener('click', () => {
+      main.querySelector('#dc-input').value = 'id,name,city,score\n1,Aarav,Kathmandu,94\n2,Priya,Pokhara,89\n3,Rohan,Lalitpur,97';
+      parseText();
+    });
     main.querySelectorAll('[data-dcv]').forEach(b => b.addEventListener('click', () => {
       main.querySelectorAll('[data-dcv]').forEach(x => x.classList.remove('active'));
       b.classList.add('active'); viewMode = b.dataset.dcv; renderViews();
     }));
     panel.querySelectorAll('[data-dcf]').forEach(b => b.addEventListener('click', () => {
       panel.querySelectorAll('[data-dcf]').forEach(x => x.classList.remove('active'));
-      b.classList.add('active'); targetFmt = b.dataset.dcf; renderViews();
+      b.classList.add('active'); targetFmt = b.dataset.dcf; refreshOutputOnly();
     }));
     main.querySelector('#dc-copy').addEventListener('click', async () => {
       if (lastOut?.preview) { try { await navigator.clipboard.writeText(lastOut.preview); showToast('Copied', 'success', 1600); } catch (_) {} }
@@ -576,7 +781,7 @@
   }
 
   /* ----------------------------------------------------------------------
-     7. MARKDOWN ↔ HTML (Live Rendered + Live Code Preview + Copy)
+     7. MARKDOWN ↔ HTML (StackEdit Formatting Bar + Scroll Sync + Read Time)
      ---------------------------------------------------------------------- */
   function mountMarkdownConverter(root, { initialFiles = [] }) {
     const { main, panel, results } = makeTwoCol(root);
@@ -584,8 +789,19 @@
 
     main.innerHTML = `
       <div class="toolbar-strip">
-        <strong>Input</strong>
-        <label class="btn btn-secondary btn-xs" style="cursor:pointer;">Open File<input type="file" class="sr-only" id="mk-file" accept=".md,.markdown,.html,.htm,.txt"></label>
+        <div class="toolbar-group" id="mk-bar">
+          <button type="button" class="md-fmt-btn" data-sn="# ">H1</button>
+          <button type="button" class="md-fmt-btn" data-sn="**" data-end="**"><strong>B</strong></button>
+          <button type="button" class="md-fmt-btn" data-sn="*" data-end="*"><em>I</em></button>
+          <button type="button" class="md-fmt-btn" data-sn="[" data-end="](https://)">🔗</button>
+          <button type="button" class="md-fmt-btn" data-sn="> ">❝</button>
+          <button type="button" class="md-fmt-btn" data-sn="- ">•</button>
+          <button type="button" class="md-fmt-btn" data-sn="\`" data-end="\`">&lt;/&gt;</button>
+        </div>
+        <div class="toolbar-group">
+          <span class="fmt-chip" id="mk-stats">0 words</span>
+          <label class="btn btn-secondary btn-xs" style="cursor:pointer;">Open File<input type="file" class="sr-only" id="mk-file" accept=".md,.markdown,.html,.htm,.txt"></label>
+        </div>
       </div>
       <textarea class="textarea" id="mk-input" style="min-height:175px;" placeholder="Write or paste Markdown, HTML, or text…"></textarea>
       <div class="toolbar-strip" style="margin-top:12px;margin-bottom:6px;">
@@ -607,11 +823,27 @@
       <button type="button" class="btn btn-primary btn-lg btn-block" id="mk-run">Download</button>
     `;
 
+    const ta = main.querySelector('#mk-input');
+    const pv = main.querySelector('#mk-preview');
+    const cd = main.querySelector('#mk-code');
+
+    main.querySelectorAll('#mk-bar [data-sn]').forEach(b => b.addEventListener('click', () => {
+      insertMdSnippet(ta, b.dataset.sn, b.dataset.end || '');
+    }));
+
+    // Synchronized scroll from editor to preview
+    ta.addEventListener('scroll', () => {
+      const denom = Math.max(1, ta.scrollHeight - ta.clientHeight);
+      const ratio = ta.scrollTop / denom;
+      pv.scrollTop = ratio * Math.max(0, pv.scrollHeight - pv.clientHeight);
+    }, { passive: true });
+
     const refresh = () => {
-      const raw = main.querySelector('#mk-input').value;
+      const raw = ta.value;
+      const wc = raw.trim() ? raw.trim().split(/\s+/).length : 0;
+      const mins = Math.max(1, Math.ceil(wc / 200));
+      main.querySelector('#mk-stats').textContent = wc ? `${wc}w · ~${mins}m` : '0 words';
       lastOut = conv.convertMarkup(raw, panel.querySelector('#mk-from').value, panel.querySelector('#mk-to').value);
-      const pv = main.querySelector('#mk-preview');
-      const cd = main.querySelector('#mk-code');
       pv.innerHTML = raw.trim() ? (lastOut.rendered || `<div style="white-space:pre-wrap;">${escapeHtml(lastOut.text)}</div>`) : '<span style="color:var(--text-tertiary);font-size:0.84rem;">Live preview…</span>';
       cd.value = lastOut.text || '';
       pv.classList.toggle('hidden', previewTab !== 'render');
@@ -625,37 +857,61 @@
     main.querySelector('#mk-copy').addEventListener('click', async () => {
       if (lastOut?.text) { try { await navigator.clipboard.writeText(lastOut.text); showToast('Copied', 'success', 1600); } catch (_) {} }
     });
-    main.querySelector('#mk-input').addEventListener('input', refresh);
+    ta.addEventListener('input', refresh);
     panel.querySelector('#mk-from').addEventListener('change', refresh);
     panel.querySelector('#mk-to').addEventListener('change', refresh);
     panel.querySelector('#mk-swap').addEventListener('click', () => {
       const f = panel.querySelector('#mk-from'), t = panel.querySelector('#mk-to');
       const tmp = f.value; f.value = t.value; t.value = tmp;
-      if (lastOut?.text) main.querySelector('#mk-input').value = lastOut.text;
+      if (lastOut?.text) ta.value = lastOut.text;
       refresh();
     });
     main.querySelector('#mk-file').addEventListener('change', async e => {
       const f = e.target.files?.[0]; if (!f) return;
-      sourceName = getBaseName(f.name); main.querySelector('#mk-input').value = await f.text();
+      sourceName = getBaseName(f.name); ta.value = await f.text();
       const d = detectFileType(f); panel.querySelector('#mk-from').value = d === 'html' ? 'html' : d === 'md' ? 'md' : 'text';
       refresh(); e.target.value = '';
     });
     panel.querySelector('#mk-run').addEventListener('click', () => {
-      if (!main.querySelector('#mk-input').value.trim()) return showToast('Enter content first.', 'warning');
-      const out = conv.convertMarkup(main.querySelector('#mk-input').value, panel.querySelector('#mk-from').value, panel.querySelector('#mk-to').value);
+      if (!ta.value.trim()) return showToast('Enter content first.', 'warning');
+      const out = conv.convertMarkup(ta.value, panel.querySelector('#mk-from').value, panel.querySelector('#mk-to').value);
       const mime = out.ext === 'html' ? 'text/html' : out.ext === 'md' ? 'text/markdown' : 'text/plain';
       ui.renderResultsCenter(results, { headline: 'Converted', outputs: [{ originalName: `${sourceName}.${out.ext}`, ext: out.ext, blob: new Blob([out.text], { type: mime }), textContent: out.text }] });
     });
     refresh();
-    if (initialFiles.length) initialFiles[0].text().then(t => { sourceName = getBaseName(initialFiles[0].name); main.querySelector('#mk-input').value = t; refresh(); });
+    if (initialFiles.length) initialFiles[0].text().then(t => { sourceName = getBaseName(initialFiles[0].name); ta.value = t; refresh(); });
   }
 
   /* ----------------------------------------------------------------------
-     8. ZIP ARCHIVE (Clean Dual Mode + Settings Drawer)
+     8. ZIP ARCHIVE (Dual Mode + Live Search + In-Browser File Preview!)
      ---------------------------------------------------------------------- */
   function mountZipUtility(root, { initialFiles = [] }) {
     const { main, panel, progress, results } = makeTwoCol(root);
-    let mode = 'create', filesToZip = [], currentZip = null;
+    let mode = 'create', filesToZip = [], currentZip = null, zipSearch = '';
+
+    const renderExtractList = () => {
+      const list = main.querySelector('#uz-list');
+      if (!list || !currentZip) return;
+      const q = zipSearch.trim().toLowerCase();
+      const filtered = q ? currentZip.entries.filter(en => en.name.toLowerCase().includes(q)) : currentZip.entries;
+      list.innerHTML = '';
+      if (!filtered.length) { list.innerHTML = '<div class="layer-empty">No matching files</div>'; return; }
+      filtered.forEach(en => {
+        const ext = (en.name.split('.').pop() || '').toLowerCase();
+        const canPrev = ext === 'pdf' || isImageType(ext) || ['txt', 'md', 'json', 'csv', 'html', 'xml', 'sql', 'js', 'css'].includes(ext);
+        const row = document.createElement('div'); row.className = 'zip-entry';
+        row.innerHTML = `<span class="zip-entry-name">${escapeHtml(en.name)}</span><div style="display:flex;align-items:center;gap:6px;"><span class="zip-entry-size">${formatBytes(en.size)}</span>${canPrev ? `<button type="button" class="btn btn-secondary btn-xs" data-za="prev" title="Preview">👁</button>` : ''}<button type="button" class="btn btn-success btn-xs" data-za="save">Save</button></div>`;
+        row.querySelector('[data-za="prev"]')?.addEventListener('click', async () => {
+          const blob = await en.entry.async('blob');
+          const txt = ['txt', 'md', 'json', 'csv', 'html', 'xml', 'sql', 'js', 'css'].includes(ext) ? await blob.text() : undefined;
+          ui.openPreviewModal(blob, en.name.split('/').pop() || en.name, ext, txt);
+        });
+        row.querySelector('[data-za="save"]').addEventListener('click', async () => {
+          downloadBlob(await en.entry.async('blob'), en.name.split('/').pop() || 'file');
+        });
+        list.appendChild(row);
+      });
+    };
 
     const render = () => {
       if (mode === 'create') {
@@ -676,19 +932,23 @@
       } else {
         if (!currentZip) {
           ui.renderDropZone(main, { title: 'Drop a .ZIP file', desc: '', accept: '.zip', id: 'uz-drop' }, async fs => {
-            try { currentZip = await conv.inspectZip(fs[0]); currentZip.name = fs[0].name; render(); }
+            try { currentZip = await conv.inspectZip(fs[0]); currentZip.name = fs[0].name; zipSearch = ''; render(); }
             catch (err) { showToast(err.message, 'error'); }
           });
         } else {
-          main.innerHTML = `<div class="toolbar-strip"><strong>${escapeHtml(currentZip.name)} · ${currentZip.entries.length} files</strong><button type="button" class="btn btn-secondary btn-xs" id="uz-chg">Change</button></div><div class="zip-entry-list" id="uz-list"></div>`;
-          const list = main.querySelector('#uz-list');
-          currentZip.entries.forEach(en => {
-            const row = document.createElement('div'); row.className = 'zip-entry';
-            row.innerHTML = `<span class="zip-entry-name">${escapeHtml(en.name)}</span><div style="display:flex;align-items:center;gap:8px;"><span class="zip-entry-size">${formatBytes(en.size)}</span><button class="btn btn-success btn-xs">Save</button></div>`;
-            row.querySelector('button').addEventListener('click', async () => { downloadBlob(await en.entry.async('blob'), en.name.split('/').pop() || 'file'); });
-            list.appendChild(row);
-          });
+          main.innerHTML = `
+            <div class="toolbar-strip">
+              <strong>${escapeHtml(currentZip.name)} · ${currentZip.entries.length} files</strong>
+              <div class="toolbar-group">
+                <input type="search" class="input" id="uz-search" placeholder="Search ZIP…" style="width:155px;padding:5px 9px;font-size:0.78rem;">
+                <button type="button" class="btn btn-secondary btn-xs" id="uz-chg">Change</button>
+              </div>
+            </div>
+            <div class="zip-entry-list" id="uz-list"></div>
+          `;
+          main.querySelector('#uz-search').addEventListener('input', e => { zipSearch = e.target.value; renderExtractList(); });
           main.querySelector('#uz-chg').addEventListener('click', () => { currentZip = null; render(); });
+          renderExtractList();
         }
       }
     };
@@ -711,8 +971,10 @@
     `;
 
     panel.querySelectorAll('[data-zm]').forEach(b => b.addEventListener('click', () => {
-      panel.querySelectorAll('[data-zm]').forEach(x => x.classList.remove('active')); b.classList.add('active'); mode = b.dataset.zm;
-      panel.querySelector('#zp-c').classList.toggle('hidden', mode !== 'create'); render();
+      panel.querySelectorAll('[data-zm]').forEach(x => x.classList.remove('active'));
+      b.classList.add('active'); mode = b.dataset.zm;
+      panel.querySelector('#zp-c').classList.toggle('hidden', mode !== 'create');
+      render();
     }));
     panel.querySelector('#zp-lvl').addEventListener('input', e => { panel.querySelector('#zp-lvl-v').textContent = e.target.value; });
     panel.querySelector('#zp-run').addEventListener('click', async () => {
@@ -720,32 +982,30 @@
       const btn = panel.querySelector('#zp-run'); btn.disabled = true;
       const tracker = ui.createProgressTracker(progress);
       try {
-        const blob = await conv.createZipFromFiles(filesToZip, parseInt(panel.querySelector('#zp-lvl').value, 10), (c, t, m) => tracker.update(c, t, m));
+        const blob = await conv.createZipFromFiles(filesToZip, parseInt(panel.querySelector('#zp-lvl').value, 10) || 6, (c, t, m) => tracker.update(c, t, m));
         tracker.done('Done'); setTimeout(() => tracker.remove(), 600);
-        ui.renderResultsCenter(results, { headline: 'ZIP Ready', outputs: [{ originalName: `${panel.querySelector('#zp-name').value || 'archive'}.zip`, ext: 'zip', blob, originalSize: filesToZip.reduce((s, f) => s + f.size, 0) }] });
+        ui.renderResultsCenter(results, { headline: 'ZIP Ready', outputs: [{ originalName: `${panel.querySelector('#zp-name').value || 'archive'}.zip`, ext: 'zip', blob, originalSize: filesToZip.reduce((s, f) => s + f.size, 0), note: `${filesToZip.length} files` }] });
       } catch (err) { tracker.remove(); showToast(err.message, 'error'); }
       finally { btn.disabled = false; }
     });
-
     if (initialFiles.length) {
-      if (initialFiles.length === 1 && detectFileType(initialFiles[0]) === 'zip') {
-        mode = 'extract'; panel.querySelector('[data-zm="extract"]').click();
+      if (detectFileType(initialFiles[0]) === 'zip') {
+        mode = 'extract';
+        panel.querySelectorAll('[data-zm]').forEach(x => x.classList.toggle('active', x.dataset.zm === 'extract'));
+        panel.querySelector('#zp-c').classList.add('hidden');
         conv.inspectZip(initialFiles[0]).then(z => { currentZip = z; currentZip.name = initialFiles[0].name; render(); });
-        return;
-      }
-      filesToZip = [...initialFiles]; panel.querySelector('#zp-run').disabled = false;
-    }
-    render();
+      } else { filesToZip.push(...initialFiles); panel.querySelector('#zp-run').disabled = false; render(); }
+    } else render();
   }
 
   FCPro.convertTools = {
-    'docx-to-pdf': (r, c) => mountDocxToPdf(r, c),
-    'excel-to-pdf': (r, c) => mountExcelToPdf(r, c),
-    'text-to-pdf': (r, c) => mountTextToPdf(r, c),
-    'image-converter': (r, c) => mountImageConverter(r, c),
-    'image-compressor': (r, c) => mountImageCompressor(r, c),
-    'data-converter': (r, c) => mountDataConverter(r, c),
-    'markdown-converter': (r, c) => mountMarkdownConverter(r, c),
-    'zip-utility': (r, c) => mountZipUtility(r, c)
+    'docx-to-pdf':        mountDocxToPdf,
+    'excel-to-pdf':       mountExcelToPdf,
+    'text-to-pdf':        mountTextToPdf,
+    'image-converter':    mountImageConverter,
+    'image-compressor':   mountImageCompressor,
+    'data-converter':     mountDataConverter,
+    'markdown-converter': mountMarkdownConverter,
+    'zip-utility':        mountZipUtility
   };
 })(window);

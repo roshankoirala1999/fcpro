@@ -9,47 +9,47 @@ Works smoothly on **GitHub Pages, Netlify, any web host, or directly on your PC*
 ## Features & All 26 Tools
 
 ### Organize PDF
-- **Merge PDF** — Combine multiple PDFs and images (JPG, PNG, WEBP, GIF, BMP, SVG) in any order with drag-and-drop sorting, per-file rotation, page-size matching, margins, and metadata stripping.
-- **Split PDF** — Split by custom ranges (`1-3, 5, 7-9`, `odd`, `even`, `last`), every `N` pages, burst every page into individual PDFs, or extract ranges into one PDF.
-- **Rotate & Organize** — Visual thumbnail manager to rotate individual pages left/right (`±90°`), drag to reorder, duplicate, insert blank pages, reverse order, delete, and undo/redo (`Ctrl+Z / Y`). Properly preserves pre-existing PDF rotation metadata.
+- **Merge PDF** — Combine multiple PDFs and images (JPG, PNG, WEBP, GIF, BMP, SVG) with drag-and-drop sorting, per-file rotation, **Alternate & Mix** duplex scan interleaving (with optional reverse 2nd file), page-size matching, margins, and metadata stripping.
+- **Split PDF** — Live color-coded split preview with **click-to-cut scissors (`✂`)** on thumbnails, custom ranges (`1-3, 5, 7-9`, `odd`, `even`, `last`), every `N` pages, burst every page, and **Half** lossless book-spread splitting (`Left / Right` or `Top / Bottom`) with live cut-line overlay.
+- **Rotate & Organize** — Visual thumbnail manager with **`⊞ S / M / L`** thumbnail zoom toggle, individual page rotation (`±90°`), batch **Odd/Even +90°**, drag to reorder, duplicate, insert blank pages, reverse order, delete, and Undo/Redo (`Ctrl+Z / Y`).
 - **Extract Pages** — Select all, odd, even, or invert selection to keep or remove specific pages visually.
 
 ### Optimize PDF
 - **Compress PDF** — Production vector-preserving compression engine:
   - **Smart Max Quality** — Surgically recompresses embedded PDF images (`DCTDecode`, `FlateDecode` with PNG predictors, raw bitmaps, and `/SMask` alpha preservation) while keeping 100% of vector text, fonts, and links crisp and selectable.
-  - **Balanced / Lossless / Extreme / Target KB / Custom** — Garbage-collects dead objects into PDF 1.5 object streams, compares hybrid passes, solves exact KB upload limits, and never outputs a larger file than the original.
-- **Repair & Flatten** — Rebuild corrupted object streams and flatten AcroForm fields losslessly, or apply full raster read-only lock.
+  - **Balanced / Lossless / Extreme / Target KB / Custom** — Garbage-collects dead objects into PDF 1.5 object streams, includes **1-click Target KB quick chips** (`100 KB`, `250 KB`, `500 KB`, `1 MB`, `2 MB`), and never outputs a larger file than the original.
+- **Repair & Flatten** — Rebuild corrupted object streams and flatten AcroForm fields losslessly, apply full raster read-only lock, or output print-ready **Grayscale (B&W Print)** PDFs.
 
-> **Offline User Manual**: Download the complete 6-page PDF manual covering the working and uses of every tool via **Settings → User Manual (PDF)** or directly at [`assets/Toolkit-Pro-Guide.pdf`](assets/Toolkit-Pro-Guide.pdf).
+> **Offline User Manual**: Download the complete PDF manual covering the working and uses of every tool via **Settings → User Manual (PDF)** or directly at [`assets/Toolkit-Pro-Guide.pdf`](assets/Toolkit-Pro-Guide.pdf).
 
 ### Edit & Sign PDF
-- **Edit PDF (Canva-Style Studio)** — Direct inline on-canvas text editing (`+ Text` → type right on the PDF, click or double-click anytime later to re-edit), move with magnetic page-center alignment guides, 4-corner proportional font/image scaling, side-pill text wrapping, bottom circular `↻` rotate handle with angle snap & live degree badge, contextual formatting bar (Font, Size, Bold, Italic, Alignment, Color, Opacity, Rotation), floating quick-action pill (`Edit`, `Duplicate`, `Lock`, `Delete`), plus Draw, Highlight, Rect, Circle, Arrow, Redact, Image, and a full **Layers** panel with Undo/Redo.
-- **Sign PDF** — Draw on a smooth signature pad, type in handwriting fonts (with optional date line), or upload a PNG/JPG signature and move, resize, or rotate it live on any page with layer controls.
-- **Watermark (Live Multi-Layer)** — Create multiple independent **Text** and **Logo** watermark layers at once while seeing every edit live on the PDF preview, with secondary options tucked cleanly inside **⚙ Settings**.
-- **Page Numbers (Live Preview)** — 6-position grid picker with live header/footer overlay right on the PDF canvas, plus **⚙ Settings** for start number, size, margin, color, and skipping page 1.
-- **Crop & Resize (Visual + Page Scope)** — Live visual PDF preview with a draggable 8-handle crop box, rule-of-thirds overlay, printer-style **Pages** selector (**All pages** default, **Current**, **Odd**, **Even**, or **Custom** like `2, 4-6`), and synced **⚙ Margins (pt)** drawer.
-- **Metadata** — Live Page 1 thumbnail alongside Title, Author, Subject, and Keywords, with Creator/Producer tucked in **⚙ Technical** and one-click Strip All.
+- **Edit PDF (Canva-Style Studio)** — Direct inline on-canvas text editing (`+ Text` or `T` key → type right on the PDF, click or double-click anytime later to re-edit), move with **Figma/Canva layer-to-layer & page-center smart snapping**, 4-corner proportional font/image scaling, side-pill text wrapping, bottom circular `↻` rotate handle with angle snap & live degree badge, contextual formatting bar (Font, Size, **B / I / U**, Alignment, Color, Opacity, **Text BG Whiteout Fill**, **`⇆ Flip`** for images, Rotation), **Arrow-key nudging** (`Shift+Arrow` for 10px), **cross-page Copy/Paste (`Ctrl+C/V`)**, **`Ctrl+Scroll` canvas zoom**, z-order (`[` / `]`), plus Draw, Highlight, Rect, Circle, Arrow, Redact, Image, and a full **Layers** panel with Undo/Redo.
+- **Sign PDF** — Draw on a smooth signature pad, type in handwriting fonts with a **live script preview**, or upload a PNG/JPG signature; **auto-saves your last 3 signatures locally** for 1-click reuse; move, resize, flip, rotate, and add inline date/text layers.
+- **Watermark (Live Multi-Layer)** — Create multiple independent **Text** and **Logo** watermark layers at once with **1-tap presets** (`CONFIDENTIAL`, `DRAFT`, `COPY`, `PAID`) while seeing every edit live on the PDF preview, with secondary options tucked cleanly inside **⚙ Settings**.
+- **Page Numbers (Live Preview)** — 6-position grid picker with live header/footer overlay right on the PDF canvas, supporting **Bates (`0001`)** and **Custom Templates** (`{n}`, `{total}`, `{bates}`), plus **Facing Pages** (Left↔Right mirror on even pages), start number, size, margin, color, and Skip Page 1 inside **⚙ Settings**.
+- **Crop & Resize (Visual + Page Scope)** — Live visual PDF preview with a draggable 8-handle crop box, rule-of-thirds overlay, **1-click ✨ Auto-Trim** (automatically detects ink bounds to crop whitespace), printer-style **Pages** selector (**All pages** default, **Current**, **Odd**, **Even**, or **Custom** like `2, 4-6`), and synced **⚙ Margins (pt)** drawer.
+- **Metadata** — Live Page 1 thumbnail with **exact page dimensions (`pt` & `mm`) and file size** alongside Title, Author, Subject, and Keywords, with Creator/Producer tucked in **⚙ Technical** and one-click Strip All.
 
 ### Convert to PDF
-- **Images to PDF** — Convert JPG, PNG, WEBP, GIF, BMP, SVG, and ICO into a print-ready PDF with Page Size pills and **⚙ Settings** for orientation, margin, quality, and metadata stripping.
-- **Word (`.docx`) to PDF** — Instant live `.docx` document preview on load with crisp selectable vector PDF export and **⚙ Settings**.
-- **Excel & CSV to PDF** — Instant live multi-sheet interactive table preview for `.xlsx`, `.xls`, `.ods`, `.csv`, and `.tsv` with vector PDF export and **⚙ Settings**.
-- **Text / MD to PDF** — Split editor with instant **Live Preview** as you type Markdown, HTML, plain text, or source code, plus Format pills and **⚙ Settings**.
+- **Images to PDF** — Convert JPG, PNG, WEBP, GIF, BMP, SVG, and ICO into a print-ready PDF with Page Size pills and **⚙ Settings** for **1-up / 2-up / 4-up N-up layouts**, orientation, margin, quality, and metadata stripping.
+- **Word (`.docx`) to PDF** — Instant live `.docx` document preview on load with live word count badge, crisp selectable vector PDF export, and **⚙ Settings**.
+- **Excel & CSV to PDF** — Instant live multi-sheet interactive table preview with **live row search filter** and `rows × cols` badge for `.xlsx`, `.xls`, `.ods`, `.csv`, and `.tsv`, plus vector PDF export and **⚙ Settings**.
+- **Text / MD to PDF** — Split editor with **Quick Markdown bar** (`H1`, `B`, `I`, `List`, `Table`, `Code`, `—`), live word count, instant **Live Preview**, and **Font Theme** (`Clean Sans`, `Classic Serif`, `Code Mono`) inside **⚙ Settings**.
 
 ### Convert from PDF
-- **PDF to Images** — Live multi-page PDF stage with live output pixel readout (`W × H px · FMT`) updating across PNG, JPG, WEBP and 72 / 150 / 200 / 300 DPI pills, plus **⚙ Settings**.
-- **PDF to Word (`.docx`)** — Instant live extracted document preview on load with `.docx` export and **⚙ Settings**.
-- **PDF to Text** — Instant live extracted preview switching smoothly across `TXT`, `MD`, `JSON`, and `CSV` with one-click Copy and **⚙ Settings**.
+- **PDF to Images** — Live multi-page PDF stage with live output pixel readout (`W × H px · FMT`) across PNG, JPG, WEBP and 72–300 DPI pills, plus **Merge all into 1 long image** vertical stitch inside **⚙ Settings**.
+- **PDF to Word (`.docx`)** — Instant live extracted document preview with **live keyword search & yellow highlights**, word count badge, `.docx` export, and **⚙ Settings**.
+- **PDF to Text** — Instant live extracted preview switching smoothly across `TXT`, `MD`, `JSON`, and `CSV` with **live search filter & match counter**, one-click Copy, and **⚙ Settings**.
 
 ### Media & Data
-- **Image Converter** — Batch convert AVIF, WEBP, PNG, JPG, BMP, and ICO with live CSS thumbnail preview for Rotate, Flip H/V, and Color Filters inside **⚙ Settings**.
-- **Image Compressor** — Live **Before/After split comparison slider**, Quality + Target KB controls upfront, and Format/Max Width inside **⚙ Settings**.
-- **Data Converter** — Live **Table** & **Output** preview tabs with one-click Copy across CSV, TSV, JSON, XLSX, HTML, and Markdown Table.
-- **MD ↔ HTML** — Live **Preview** & **Output** tabs with one-click `⇄ Swap` and Copy.
-- **ZIP Archive** — Clean Create / Extract toggle with Archive Name & Compression inside **⚙ Settings**.
+- **Image Converter** — Batch convert AVIF, WEBP, PNG, JPG, BMP, and ICO with live CSS thumbnail preview for Rotate, Flip H/V, Color Filters, and **1-click Size Presets** (`Original`, `HD 1920`, `1080×1080`, `Passport 600`, `64×64`) inside **⚙ Settings**.
+- **Image Compressor** — **Multi-image batch compression** with clickable thumbnail strip feeding the live **Before/After split comparison slider**, Quality + **Target KB quick chips** (`Auto`, `50 KB`, `100 KB`, `200 KB`, `500 KB`), batch ZIP export, and Format/Max Width inside **⚙ Settings**.
+- **Data Converter** — Live **inline-editable Table** (`contenteditable` cells) & **Output** preview tabs with **Sample** data loader and one-click Copy across CSV, TSV, JSON, XLSX, HTML, Markdown Table, **`SQL` (`INSERT`)**, and **`XML`**.
+- **MD ↔ HTML** — **Quick Markdown bar**, live word count & reading-time badge, **synchronized editor-to-preview scroll**, Live **Preview** & **Output** tabs, plus one-click `⇄ Swap` and Copy.
+- **ZIP Archive** — Clean Create / Extract toggle with **live archive search** and **in-browser file preview modal** (`👁`) for images, PDFs, text, JSON, CSV, and code inside `.zip` archives.
 
 ### Utilities
-- **Date Converter (AD ↔ BS)** — Instant live conversion as you type (`YYYY-MM-DD`) or pick dates across Bikram Sambat (`2000–2090 BS`) ↔ Gregorian (`1943–2034 AD`), showing English & Nepali script, weekday, and exact **Days Passed / Remaining**.
+- **Date Converter (AD ↔ BS + Duration)** — Instant live conversion across Bikram Sambat (`2000–2090 BS`) ↔ Gregorian (`1943–2034 AD`), showing English & Nepali script, weekday, **Days Passed / Remaining**, **Next Birthday countdown**, a **Duration** tab between any two dates, and an **interactive Mini BS Month Calendar**.
 - **Financial Calculator (EMI, SIP & RD)** — Dual-mode NPR calculator: **EMI Calculator** with 4-way target solver (`EMI`, `Principal`, `Rate %`, `Tenure`), interactive sliders, min-EMI validation, and **Breakdown PDF export** (Standard or Custom); plus **SIP / RD Calculator** with deposit frequency, compounding selector, live Chart.js doughnut chart, and Principal/Interest bar.
 
 ---
@@ -58,7 +58,7 @@ Works smoothly on **GitHub Pages, Netlify, any web host, or directly on your PC*
 - **Settings Menu (Top-Right)** — Unified gear menu housing **Day / Night Mode**, **User Manual (PDF)** download, **Animations** toggle, **Privacy Policy & Disclaimer**, **Suggestion** (sends your message directly to WhatsApp), and the **Developer** card (`Roshan Koirala` · WhatsApp `@roshankoirala`).
 - **Live Rename & Batch ZIP** — Customize output prefix/suffix/filename dynamically or download multi-file batches as a ZIP.
 - **Built-in Preview Modal** — Inspect multi-page PDFs, images, and text before saving.
-- **Workflow Chaining** — Send any finished PDF/image straight into another tool without re-uploading.
+- **Workflow Chaining** — Send any finished PDF/image straight into another tool (Compress, Split, Edit, Sign, Watermark, Crop, Rotate, Page Numbers, To Images, To Text) without re-uploading.
 - **Quick Drop & Search** — Drop any file on the homepage to jump directly to the matching tool, or press `Ctrl+K` / `/` to search tools instantly.
 
 ---

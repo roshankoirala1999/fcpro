@@ -248,6 +248,17 @@
       <details class="tool-settings">
         <summary>⚙ Settings</summary>
         <div class="tool-settings-body">
+          ${isImagesMode ? `
+          <div class="field">
+            <label class="field-label">Images per Page (N-up)</label>
+            <div class="seg-group" id="m-nup-pills">
+              <button type="button" class="seg-btn active" data-nup="1">1-up</button>
+              <button type="button" class="seg-btn" data-nup="2">2-up</button>
+              <button type="button" class="seg-btn" data-nup="4">4-up</button>
+            </div>
+          </div>` : `
+          <label class="checkbox-row"><input type="checkbox" id="m-interleave"><span>Alternate &amp; Mix (Interleave scans)</span></label>
+          <label class="checkbox-row hidden" id="m-rev2-wrap"><input type="checkbox" id="m-rev2"><span>Reverse 2nd file pages</span></label>`}
           <div class="row-2">
             <div class="field"><label class="field-label">Size</label>
               <select class="select" id="m-size">
@@ -277,6 +288,7 @@
       <button type="button" class="btn btn-primary btn-lg btn-block" id="m-run" disabled>${isImagesMode ? 'Create PDF' : 'Merge PDF'}</button>
     `;
 
+    let nUp = 1;
     const runBtn = panel.querySelector('#m-run');
     const updateButton = () => { runBtn.disabled = items.length === 0; };
     panel.querySelectorAll('[data-msz]').forEach(b => b.addEventListener('click', () => {
@@ -284,6 +296,14 @@
       b.classList.add('active');
       panel.querySelector('#m-size').value = b.dataset.msz;
     }));
+    panel.querySelectorAll('[data-nup]').forEach(b => b.addEventListener('click', () => {
+      panel.querySelectorAll('[data-nup]').forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+      nUp = parseInt(b.dataset.nup, 10) || 1;
+    }));
+    panel.querySelector('#m-interleave')?.addEventListener('change', e => {
+      panel.querySelector('#m-rev2-wrap')?.classList.toggle('hidden', !e.target.checked);
+    });
     panel.querySelector('#m-margin').addEventListener('input', e => { panel.querySelector('#m-margin-val').textContent = `${e.target.value} pt`; });
     panel.querySelector('#m-qual').addEventListener('input', e => { panel.querySelector('#m-qual-val').textContent = `${e.target.value}%`; });
 
@@ -297,12 +317,15 @@
           orientation: panel.querySelector('#m-orient').value,
           margin: parseInt(panel.querySelector('#m-margin').value, 10) || 0,
           jpegQuality: (parseInt(panel.querySelector('#m-qual').value, 10) || 92) / 100,
-          stripMetadata: panel.querySelector('#m-strip-meta').checked
+          stripMetadata: panel.querySelector('#m-strip-meta').checked,
+          interleave: !!panel.querySelector('#m-interleave')?.checked,
+          reverseSecond: !!panel.querySelector('#m-rev2')?.checked,
+          nUp
         }, (c, t, msg) => tracker.update(c, t, msg));
         tracker.done('Done'); setTimeout(() => tracker.remove(), 600);
         ui.renderResultsCenter(results, {
           headline: isImagesMode ? 'PDF Ready' : 'Merged PDF',
-          outputs: [{ originalName: isImagesMode ? (items.length === 1 ? items[0].file.name : 'images.pdf') : 'merged.pdf', ext: 'pdf', blob, originalSize: items.reduce((s, x) => s + x.file.size, 0), note: `${items.length} file${items.length > 1 ? 's' : ''}` }],
+          outputs: [{ originalName: isImagesMode ? (items.length === 1 ? items[0].file.name : 'images.pdf') : 'merged.pdf', ext: 'pdf', blob, originalSize: items.reduce((s, x) => s + x.file.size, 0), note: `${items.length} file${items.length > 1 ? 's' : ''}${nUp > 1 ? ` · ${nUp}-up` : ''}` }],
           onChainTool
         });
       } catch (err) { tracker.remove(); showToast(err.message, 'error'); }
@@ -319,7 +342,7 @@
      ---------------------------------------------------------------------- */
   function mountPageOrganizer(root, { mode = 'organize', initialFiles = [], onChainTool }) {
     const { main, panel, progress, results } = makeTwoCol(root);
-    let sourceFile = null, pdfDoc = null, pages = [], sortable = null;
+    let sourceFile = null, pdfDoc = null, pages = [], sortable = null, gridSize = 'md';
     const history = createHistoryStack(40);
 
     const pushHistory = () => {
@@ -380,10 +403,11 @@
             <button type="button" class="btn btn-secondary btn-xs" id="org-sel-odd">Odd</button>
             <button type="button" class="btn btn-secondary btn-xs" id="org-sel-even">Even</button>
             <button type="button" class="btn btn-secondary btn-xs" id="org-sel-none">None</button>
+            <button type="button" class="btn btn-secondary btn-xs" id="org-zoom-toggle" title="Thumbnail Size">${gridSize === 'sm' ? '⊞ S' : gridSize === 'lg' ? '⊞ L' : '⊞ M'}</button>
             <button type="button" class="btn btn-secondary btn-xs" id="org-change">Change</button>
           </div>
         </div>
-        <div class="pages-grid" id="org-grid"></div>
+        <div class="pages-grid grid-${gridSize}" id="org-grid"></div>
       `;
 
       const gridEl = main.querySelector('#org-grid');
@@ -434,6 +458,7 @@
       main.querySelector('#org-sel-none').addEventListener('click', () => { pages.forEach(p => p.selected = false); renderGrid(); });
       main.querySelector('#org-sel-odd').addEventListener('click', () => { pages.forEach((p, i) => p.selected = i % 2 === 0); renderGrid(); });
       main.querySelector('#org-sel-even').addEventListener('click', () => { pages.forEach((p, i) => p.selected = i % 2 === 1); renderGrid(); });
+      main.querySelector('#org-zoom-toggle').addEventListener('click', () => { gridSize = gridSize === 'md' ? 'lg' : gridSize === 'lg' ? 'sm' : 'md'; renderGrid(); });
       main.querySelector('#org-change').addEventListener('click', () => { sourceFile = null; pages = []; results.innerHTML = ''; renderEmpty(); panel.querySelector('#org-run').disabled = true; });
     };
 
@@ -477,6 +502,10 @@
         <summary>⚙ More</summary>
         <div class="tool-settings-body">
           <div class="row-2" style="margin-bottom:8px;">
+            <button type="button" class="btn btn-secondary btn-sm" id="org-rot-odd">↻ Odd +90°</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="org-rot-even">↻ Even +90°</button>
+          </div>
+          <div class="row-2" style="margin-bottom:8px;">
             <button type="button" class="btn btn-secondary btn-sm" id="org-add-blank">+ Blank</button>
             <button type="button" class="btn btn-secondary btn-sm" id="org-reverse">Reverse</button>
           </div>
@@ -498,6 +527,8 @@
     panel.querySelector('#org-redo')?.addEventListener('click', () => restore(history.redo()));
     panel.querySelector('#org-rot-left')?.addEventListener('click', () => { if (!pages.length) return; targets().forEach(p => { p.rotationDelta = pdf.normalizeAngle(p.rotationDelta - 90); }); pushHistory(); renderGrid(); });
     panel.querySelector('#org-rot-right')?.addEventListener('click', () => { if (!pages.length) return; targets().forEach(p => { p.rotationDelta = pdf.normalizeAngle(p.rotationDelta + 90); }); pushHistory(); renderGrid(); });
+    panel.querySelector('#org-rot-odd')?.addEventListener('click', () => { if (!pages.length) return; pages.forEach((p, i) => { if (i % 2 === 0) p.rotationDelta = pdf.normalizeAngle(p.rotationDelta + 90); }); pushHistory(); renderGrid(); });
+    panel.querySelector('#org-rot-even')?.addEventListener('click', () => { if (!pages.length) return; pages.forEach((p, i) => { if (i % 2 === 1) p.rotationDelta = pdf.normalizeAngle(p.rotationDelta + 90); }); pushHistory(); renderGrid(); });
     panel.querySelector('#org-add-blank')?.addEventListener('click', () => { if (!sourceFile) return; pages.push({ uid: crypto.randomUUID(), sourceIndex: null, rotationDelta: 0, baseRotation: 0, selected: false, removed: false, thumbDataUrl: null }); pushHistory(); renderGrid(); });
     panel.querySelector('#org-reverse')?.addEventListener('click', () => { if (!pages.length) return; pages.reverse(); pushHistory(); renderGrid(); });
     panel.querySelector('#org-del-sel')?.addEventListener('click', () => { if (!pages.some(p => p.selected)) return showToast('Select pages first.', 'warning'); pages = pages.filter(p => !p.selected); pushHistory(); renderGrid(); });
@@ -529,28 +560,50 @@
   }
 
   /* ----------------------------------------------------------------------
-     3. SPLIT PDF (Live Color-Coded Split Preview!)
+     3. SPLIT PDF (Live Color-Coded Split + Click-to-Cut Scissors + Spread Half)
      ---------------------------------------------------------------------- */
   function mountSplitPdf(root, { initialFiles = [], onChainTool }) {
     const { main, panel, progress, results } = makeTwoCol(root);
-    let sourceFile = null, totalPages = 0, splitMode = 'ranges';
+    let sourceFile = null, totalPages = 0, splitMode = 'ranges', halfDir = 'vertical';
+    let visualCuts = new Set(); // 1-based page numbers after which a split cut occurs
+
+    const syncRangeFromCuts = () => {
+      if (!totalPages) return;
+      const sorted = [...visualCuts].filter(n => n >= 1 && n < totalPages).sort((a, b) => a - b);
+      const parts = [];
+      let start = 1;
+      for (const cut of sorted) {
+        parts.push(start === cut ? `${start}` : `${start}-${cut}`);
+        start = cut + 1;
+      }
+      parts.push(start === totalPages ? `${start}` : `${start}-${totalPages}`);
+      panel.querySelector('#sp-ranges').value = parts.join(', ');
+    };
+
+    const syncCutsFromRange = () => {
+      visualCuts.clear();
+      if (splitMode !== 'ranges' || !totalPages) return;
+      const groups = parsePageRanges(panel.querySelector('#sp-ranges').value, totalPages, { keepGroups: true });
+      groups.forEach((g, gi) => {
+        if (gi < groups.length - 1 && g.length) visualCuts.add(g[g.length - 1] + 1);
+      });
+    };
 
     const updateSplitHighlights = () => {
       if (!totalPages) return;
       const pageToGroup = new Map();
       let groupCount = 0;
 
-      if (splitMode === 'all') {
+      if (splitMode === 'half') {
+        for (let i = 0; i < totalPages; i++) pageToGroup.set(i, 0);
+        groupCount = totalPages * 2;
+      } else if (splitMode === 'all') {
         for (let i = 0; i < totalPages; i++) pageToGroup.set(i, i);
         groupCount = totalPages;
       } else if (splitMode === 'every') {
         const n = Math.max(1, parseInt(panel.querySelector('#sp-every').value, 10) || 1);
         for (let i = 0; i < totalPages; i++) pageToGroup.set(i, Math.floor(i / n));
         groupCount = Math.ceil(totalPages / n);
-      } else if (splitMode === 'extract') {
-        const idxs = parsePageRanges(panel.querySelector('#sp-ranges').value, totalPages);
-        idxs.forEach(i => pageToGroup.set(i, 0));
-        groupCount = idxs.length ? 1 : 0;
       } else {
         const groups = parsePageRanges(panel.querySelector('#sp-ranges').value, totalPages, { keepGroups: true });
         groups.forEach((g, gi) => g.forEach(i => { if (!pageToGroup.has(i)) pageToGroup.set(i, gi); }));
@@ -558,12 +611,27 @@
       }
 
       const sumEl = main.querySelector('#sp-live-summary');
-      if (sumEl) sumEl.textContent = groupCount ? `→ ${groupCount} PDF${groupCount > 1 ? 's' : ''}` : 'No pages matched';
+      if (sumEl) sumEl.textContent = splitMode === 'half' ? `→ ${groupCount} halved pages` : (groupCount ? `→ ${groupCount} PDF${groupCount > 1 ? 's' : ''}` : 'No pages matched');
 
       main.querySelectorAll('#sp-thumbs .page-card').forEach(card => {
         const idx = parseInt(card.dataset.pidx, 10);
         const badge = card.querySelector('.split-part-badge');
-        if (pageToGroup.has(idx)) {
+        const cutBtn = card.querySelector('.split-cut-btn');
+        const halfLine = card.querySelector('.split-half-line');
+        if (cutBtn) {
+          const isCut = visualCuts.has(idx + 1);
+          cutBtn.classList.toggle('hidden', splitMode !== 'ranges' || idx >= totalPages - 1);
+          cutBtn.classList.toggle('active', isCut);
+        }
+        if (halfLine) {
+          halfLine.classList.toggle('hidden', splitMode !== 'half');
+          halfLine.classList.toggle('horiz', halfDir === 'horizontal');
+        }
+        if (splitMode === 'half') {
+          card.style.borderColor = '#2563eb';
+          card.style.opacity = '1';
+          if (badge) { badge.textContent = `2×`; badge.style.background = '#2563eb'; badge.classList.remove('hidden'); }
+        } else if (pageToGroup.has(idx)) {
           const g = pageToGroup.get(idx);
           const col = SPLIT_COLORS[g % SPLIT_COLORS.length];
           card.style.borderColor = col;
@@ -582,6 +650,9 @@
       sourceFile = file;
       const doc = await pdf.loadPdfJsDoc(file);
       totalPages = doc.numPages;
+      visualCuts.clear();
+      if (totalPages > 1) visualCuts.add(Math.ceil(totalPages / 2));
+
       main.innerHTML = `
         <div class="toolbar-strip">
           <div class="toolbar-group">
@@ -595,8 +666,7 @@
       `;
       main.querySelector('#sp-change').addEventListener('click', () => { sourceFile = null; totalPages = 0; results.innerHTML = ''; renderEmpty(); panel.querySelector('#sp-run').disabled = true; });
       panel.querySelector('#sp-run').disabled = false;
-      const rIn = panel.querySelector('#sp-ranges');
-      if (totalPages > 1 && rIn.value === '1') rIn.value = `1-${Math.ceil(totalPages / 2)}, ${Math.ceil(totalPages / 2) + 1}-${totalPages}`;
+      syncRangeFromCuts();
 
       const grid = main.querySelector('#sp-thumbs');
       for (let i = 1; i <= Math.min(totalPages, 36); i++) {
@@ -604,10 +674,27 @@
         card.className = 'page-card';
         card.dataset.pidx = String(i - 1);
         card.style.cursor = 'default';
-        card.innerHTML = `<span class="split-part-badge hidden"></span><div class="page-thumb-box"><div class="spinner dark"></div></div><div class="page-label-row"><span>Page ${i}</span></div>`;
+        card.innerHTML = `
+          <span class="split-part-badge hidden"></span>
+          <div class="page-thumb-box" style="position:relative;">
+            <div class="spinner dark"></div>
+            <div class="split-half-line hidden"></div>
+          </div>
+          <div class="page-label-row">
+            <span>Page ${i}</span>
+            ${i < totalPages ? `<button type="button" class="split-cut-btn" data-cut="${i}" title="Split after page ${i}">✂</button>` : ''}
+          </div>
+        `;
+        card.querySelector('.split-cut-btn')?.addEventListener('click', () => {
+          if (visualCuts.has(i)) visualCuts.delete(i);
+          else visualCuts.add(i);
+          syncRangeFromCuts();
+          updateSplitHighlights();
+        });
         grid.appendChild(card);
         const { canvas } = await pdf.renderPdfPageToCanvas(doc, i, { scale: 0.36 });
-        card.querySelector('.page-thumb-box').innerHTML = `<img src="${canvas.toDataURL('image/jpeg', 0.68)}">`;
+        const box = card.querySelector('.page-thumb-box');
+        box.innerHTML = `<img src="${canvas.toDataURL('image/jpeg', 0.68)}"><div class="split-half-line ${splitMode === 'half' ? '' : 'hidden'} ${halfDir === 'horizontal' ? 'horiz' : ''}"></div>`;
         if (i % 5 === 0) await yieldToUI();
       }
       await doc.destroy?.();
@@ -622,7 +709,7 @@
           <button type="button" class="seg-btn active" data-mode="ranges">Ranges</button>
           <button type="button" class="seg-btn" data-mode="every">Every N</button>
           <button type="button" class="seg-btn" data-mode="all">Burst</button>
-          <button type="button" class="seg-btn" data-mode="extract">Merge</button>
+          <button type="button" class="seg-btn" data-mode="half">Half</button>
         </div>
       </div>
       <div id="sp-ranges-wrap" class="field">
@@ -633,6 +720,13 @@
         <label class="field-label">Pages per file</label>
         <input type="number" class="input" id="sp-every" min="1" value="2">
       </div>
+      <div id="sp-half-wrap" class="field hidden">
+        <label class="field-label">Cut Direction</label>
+        <div class="seg-group">
+          <button type="button" class="seg-btn active" data-hdir="vertical">Left / Right</button>
+          <button type="button" class="seg-btn" data-hdir="horizontal">Top / Bottom</button>
+        </div>
+      </div>
       <button type="button" class="btn btn-primary btn-lg btn-block" id="sp-run" disabled>Split PDF</button>
     `;
 
@@ -640,11 +734,18 @@
       panel.querySelectorAll('#sp-modes [data-mode]').forEach(c => c.classList.remove('active'));
       btn.classList.add('active');
       splitMode = btn.dataset.mode;
-      panel.querySelector('#sp-ranges-wrap').classList.toggle('hidden', !(splitMode === 'ranges' || splitMode === 'extract'));
+      panel.querySelector('#sp-ranges-wrap').classList.toggle('hidden', splitMode !== 'ranges');
       panel.querySelector('#sp-every-wrap').classList.toggle('hidden', splitMode !== 'every');
+      panel.querySelector('#sp-half-wrap').classList.toggle('hidden', splitMode !== 'half');
       updateSplitHighlights();
     }));
-    panel.querySelector('#sp-ranges').addEventListener('input', updateSplitHighlights);
+    panel.querySelectorAll('[data-hdir]').forEach(btn => btn.addEventListener('click', () => {
+      panel.querySelectorAll('[data-hdir]').forEach(c => c.classList.remove('active'));
+      btn.classList.add('active');
+      halfDir = btn.dataset.hdir;
+      updateSplitHighlights();
+    }));
+    panel.querySelector('#sp-ranges').addEventListener('input', () => { syncCutsFromRange(); updateSplitHighlights(); });
     panel.querySelector('#sp-every').addEventListener('input', updateSplitHighlights);
 
     panel.querySelector('#sp-run').addEventListener('click', async () => {
@@ -657,7 +758,7 @@
           mode: splitMode,
           ranges: rStr,
           everyN: parseInt(panel.querySelector('#sp-every').value, 10) || 1,
-          selectedIndices: splitMode === 'extract' ? parsePageRanges(rStr, totalPages) : []
+          halfDirection: halfDir
         }, (c, t, m) => tracker.update(c, t, m));
         tracker.done('Done'); setTimeout(() => tracker.remove(), 600);
         const stem = getBaseName(sourceFile.name);
@@ -676,7 +777,7 @@
   }
 
   /* ----------------------------------------------------------------------
-     4. COMPRESS PDF (Clean UI + Live Multi-Page Preview + Settings Drawer)
+     4. COMPRESS PDF (Clean UI + Live Multi-Page Preview + Quick KB Chips)
      ---------------------------------------------------------------------- */
   function mountCompressPdf(root, { initialFiles = [], onChainTool }) {
     const { main, panel, progress, results } = makeTwoCol(root);
@@ -702,7 +803,14 @@
       </div>
       <div id="cmp-target-wrap" class="field hidden">
         <label class="field-label">Max Size (KB)</label>
-        <input type="number" class="input" id="cmp-kb" min="20" value="300">
+        <input type="number" class="input" id="cmp-kb" min="20" value="300" style="margin-bottom:7px;">
+        <div class="quick-chips">
+          <button type="button" class="qchip" data-kb="100">100 KB</button>
+          <button type="button" class="qchip" data-kb="250">250 KB</button>
+          <button type="button" class="qchip" data-kb="500">500 KB</button>
+          <button type="button" class="qchip" data-kb="1024">1 MB</button>
+          <button type="button" class="qchip" data-kb="2048">2 MB</button>
+        </div>
       </div>
       <details class="tool-settings">
         <summary>⚙ Settings</summary>
@@ -736,6 +844,7 @@
       panel.querySelector('#cmp-custom-wrap').classList.toggle('hidden', mode !== 'custom');
     };
     panel.querySelectorAll('[data-preset]').forEach(c => c.addEventListener('click', () => selectPreset(c.dataset.preset)));
+    panel.querySelectorAll('[data-kb]').forEach(c => c.addEventListener('click', () => { panel.querySelector('#cmp-kb').value = c.dataset.kb; }));
     panel.querySelector('#cmp-q').addEventListener('input', e => { panel.querySelector('#cmp-qv').textContent = `${e.target.value}%`; });
     panel.querySelector('#cmp-dpi').addEventListener('input', e => { panel.querySelector('#cmp-dv').textContent = e.target.value; });
 
@@ -855,6 +964,7 @@
 
       bar.querySelector('#ctx-text-grp').classList.toggle('hidden', !isText);
       bar.querySelector('#ctx-shape-grp').classList.toggle('hidden', !isShape);
+      bar.querySelector('#ctx-img-grp').classList.toggle('hidden', !isImage);
       bar.querySelector('#ctx-color-wrap').classList.toggle('hidden', isImage || kind === 'whiteout');
       bar.querySelector('#ctx-fill-btn').classList.toggle('hidden', !(kind === 'rect' || kind === 'circle'));
       bar.querySelector('#ctx-rot-wrap').classList.toggle('hidden', !sel);
@@ -865,9 +975,15 @@
       bar.querySelector('#ctx-fs').value = src.fontSize || 22;
       bar.querySelector('#ctx-bold').classList.toggle('active', !!src.bold);
       bar.querySelector('#ctx-italic').classList.toggle('active', !!src.italic);
+      bar.querySelector('#ctx-underline').classList.toggle('active', !!src.underline);
+      const hasBg = !!src.bgColor;
+      bar.querySelector('#ctx-bg-toggle').classList.toggle('active', hasBg);
+      bar.querySelector('#ctx-bg-color').classList.toggle('hidden', !hasBg);
+      if (hasBg) bar.querySelector('#ctx-bg-color').value = src.bgColor;
       bar.querySelectorAll('[data-align]').forEach(b => b.classList.toggle('active', b.dataset.align === (src.align || 'left')));
       bar.querySelector('#ctx-lw').value = src.lineWidth || 3;
       bar.querySelector('#ctx-fill-btn').classList.toggle('active', !!(sel ? sel.fill : controller.state.fillShape));
+      bar.querySelector('#ctx-flip-btn').classList.toggle('active', !!(sel && sel.flipH));
       const opPct = Math.round((src.opacity ?? 1) * 100);
       bar.querySelector('#ctx-op').value = opPct;
       bar.querySelector('#ctx-op-v').textContent = `${opPct}%`;
@@ -887,7 +1003,7 @@
         <div class="editor-shell">
           <div class="editor-toolbar" id="ed-toolbar">
             <button type="button" class="ed-tool-btn active" data-tool="select" title="Select & Move">↖ Select</button>
-            <button type="button" class="ed-tool-btn canva-add-text-btn" id="ed-add-text">+ Text</button>
+            <button type="button" class="ed-tool-btn canva-add-text-btn" id="ed-add-text" title="Add Text (T)">+ Text</button>
             ${!isSignMode ? `
             <button type="button" class="ed-tool-btn" data-tool="draw">✎ Draw</button>
             <button type="button" class="ed-tool-btn" data-tool="highlight">▬ Highlight</button>
@@ -898,8 +1014,8 @@
             <label class="ed-tool-btn" style="cursor:pointer;">🖼 Image<input type="file" id="ed-img-input" class="sr-only" accept="image/*"></label>
             ` : ''}
             <div class="tool-sep"></div>
-            <button type="button" class="ed-tool-btn" id="ed-undo" title="Undo">↩</button>
-            <button type="button" class="ed-tool-btn" id="ed-redo" title="Redo">↪</button>
+            <button type="button" class="ed-tool-btn" id="ed-undo" title="Undo (Ctrl+Z)">↩</button>
+            <button type="button" class="ed-tool-btn" id="ed-redo" title="Redo (Ctrl+Y)">↪</button>
           </div>
 
           <!-- Canva Contextual Formatting Bar (appears only for selected layer or draw tool) -->
@@ -915,8 +1031,11 @@
                 <input type="number" class="ctx-num" id="ctx-fs" min="8" max="120" value="22" aria-label="Font Size">
                 <button type="button" class="ctx-btn" id="ctx-fs-inc">+</button>
               </div>
-              <button type="button" class="ctx-btn" id="ctx-bold" title="Bold"><strong>B</strong></button>
-              <button type="button" class="ctx-btn" id="ctx-italic" title="Italic"><em>I</em></button>
+              <button type="button" class="ctx-btn" id="ctx-bold" title="Bold (Ctrl+B)"><strong>B</strong></button>
+              <button type="button" class="ctx-btn" id="ctx-italic" title="Italic (Ctrl+I)"><em>I</em></button>
+              <button type="button" class="ctx-btn" id="ctx-underline" title="Underline (Ctrl+U)"><u>U</u></button>
+              <button type="button" class="ctx-btn" id="ctx-bg-toggle" title="Text Background / Cover">BG</button>
+              <input type="color" class="ctx-color hidden" id="ctx-bg-color" value="#ffffff" title="Background Color">
               <button type="button" class="ctx-btn active" data-align="left" title="Left">≡</button>
               <button type="button" class="ctx-btn" data-align="center" title="Center">≣</button>
               <button type="button" class="ctx-btn" data-align="right" title="Right">≡</button>
@@ -929,6 +1048,10 @@
             <div class="ctx-group hidden" id="ctx-shape-grp">
               <label class="ctx-mini-lbl">Size <input type="range" class="ctx-range" id="ctx-lw" min="1" max="14" value="3"></label>
               <button type="button" class="ctx-btn" id="ctx-fill-btn">Fill</button>
+            </div>
+
+            <div class="ctx-group hidden" id="ctx-img-grp">
+              <button type="button" class="ctx-btn" id="ctx-flip-btn" title="Flip Horizontal">⇆ Flip</button>
             </div>
 
             <div class="ctx-group">
@@ -1043,6 +1166,18 @@
         livePatch({ italic: !cur }, true);
         controller.refocusInlineIfEditing?.();
       });
+      bar.querySelector('#ctx-underline').addEventListener('click', () => {
+        const cur = controller.getSelected() ? !!controller.getSelected().underline : !!controller.state.underline;
+        livePatch({ underline: !cur }, true);
+        controller.refocusInlineIfEditing?.();
+      });
+      bar.querySelector('#ctx-bg-toggle').addEventListener('click', () => {
+        const cur = controller.getSelected() ? controller.getSelected().bgColor : controller.state.bgColor;
+        livePatch({ bgColor: cur ? '' : (bar.querySelector('#ctx-bg-color').value || '#ffffff') }, true);
+        controller.refocusInlineIfEditing?.();
+      });
+      bar.querySelector('#ctx-bg-color').addEventListener('input', e => livePatch({ bgColor: e.target.value }));
+      bar.querySelector('#ctx-bg-color').addEventListener('change', e => livePatch({ bgColor: e.target.value }, true));
       bar.querySelectorAll('[data-align]').forEach(b => b.addEventListener('click', () => { livePatch({ align: b.dataset.align }, true); controller.refocusInlineIfEditing?.(); }));
       bar.querySelector('#ctx-color').addEventListener('input', e => livePatch({ color: e.target.value }));
       bar.querySelector('#ctx-color').addEventListener('change', e => livePatch({ color: e.target.value }, true));
@@ -1051,6 +1186,10 @@
       bar.querySelector('#ctx-fill-btn').addEventListener('click', () => {
         const cur = controller.getSelected() ? !!controller.getSelected().fill : !!controller.state.fillShape;
         livePatch({ fill: !cur, fillShape: !cur }, true);
+      });
+      bar.querySelector('#ctx-flip-btn').addEventListener('click', () => {
+        const sel = controller.getSelected();
+        if (sel?.type === 'image') controller.updateSelected({ flipH: !sel.flipH }, true);
       });
       bar.querySelector('#ctx-op').addEventListener('input', e => livePatch({ opacity: (parseInt(e.target.value, 10) || 100) / 100 }));
       bar.querySelector('#ctx-op').addEventListener('change', e => livePatch({ opacity: (parseInt(e.target.value, 10) || 100) / 100 }, true));
@@ -1083,6 +1222,7 @@
       </div>
       <div id="sig-tab-type" class="hidden">
         <div class="field"><input type="text" class="input" id="sig-type-text" placeholder="Your name"></div>
+        <div class="sig-type-preview-box" id="sig-type-preview-wrap" style="margin-bottom:8px;"><img id="sig-type-preview" alt="Signature preview"></div>
         <div class="row-2" style="margin-bottom:10px;">
           <select class="select" id="sig-font"><option value="Dancing Script">Script</option><option value="Caveat">Hand</option></select>
           <input type="color" class="input" id="sig-type-color" value="#0f172a" style="padding:3px;height:38px;">
@@ -1092,7 +1232,11 @@
       <div id="sig-tab-upload" class="hidden">
         <div class="field"><input type="file" class="input" id="sig-upload-input" accept="image/*"></div>
       </div>
-      <button type="button" class="btn btn-secondary btn-block" id="sig-place" style="margin-bottom:12px;">+ Place Signature</button>
+      <button type="button" class="btn btn-secondary btn-block" id="sig-place" style="margin-bottom:10px;">+ Place Signature</button>
+      <div id="sig-saved-wrap" class="field hidden">
+        <label class="field-label">Saved Signatures</label>
+        <div class="sig-saved-grid" id="sig-saved-grid"></div>
+      </div>
       <div class="field">
         <label class="field-label">Layers</label>
         <div class="layers-list" id="ed-layers-list"><div class="layer-empty">No layers yet</div></div>
@@ -1110,15 +1254,67 @@
 
     if (isSignMode) {
       let sigTab = 'draw', uploadedSigUrl = null;
+      const SIG_STORE = 'tkp_saved_sigs_v1';
+      const loadSavedSigs = () => { try { return JSON.parse(localStorage.getItem(SIG_STORE) || '[]'); } catch (_) { return []; } };
+      const saveSigToLibrary = (dataUrl) => {
+        try {
+          const list = loadSavedSigs().filter(x => x !== dataUrl);
+          list.unshift(dataUrl);
+          localStorage.setItem(SIG_STORE, JSON.stringify(list.slice(0, 3)));
+          renderSavedSigs();
+        } catch (_) {}
+      };
+      const renderSavedSigs = () => {
+        const list = loadSavedSigs();
+        const wrap = panel.querySelector('#sig-saved-wrap');
+        const grid = panel.querySelector('#sig-saved-grid');
+        wrap.classList.toggle('hidden', !list.length);
+        grid.innerHTML = '';
+        list.forEach((url, idx) => {
+          const item = document.createElement('div');
+          item.className = 'sig-saved-item';
+          item.innerHTML = `<img src="${url}" alt="Saved signature"><button type="button" class="sig-saved-del" title="Remove">✕</button>`;
+          item.addEventListener('click', (e) => {
+            if (e.target.closest('.sig-saved-del')) return;
+            if (!controller) return showToast('Upload a PDF first.', 'warning');
+            controller.placeImageCenter(url, 0.28);
+          });
+          item.querySelector('.sig-saved-del').addEventListener('click', () => {
+            const next = loadSavedSigs().filter((_, i) => i !== idx);
+            try { localStorage.setItem(SIG_STORE, JSON.stringify(next)); } catch (_) {}
+            renderSavedSigs();
+          });
+          grid.appendChild(item);
+        });
+      };
+
+      const updateTypedPreview = () => {
+        const img = panel.querySelector('#sig-type-preview');
+        if (!img) return;
+        img.src = FCPro.visualEditor.renderTypedSignatureDataUrl(
+          panel.querySelector('#sig-type-text').value || 'Your Name',
+          {
+            font: panel.querySelector('#sig-font').value,
+            color: panel.querySelector('#sig-type-color').value,
+            dateLine: panel.querySelector('#sig-add-date').checked ? new Date().toLocaleDateString() : ''
+          }
+        );
+      };
+
       sigPad = FCPro.visualEditor.initSignaturePad(panel.querySelector('#sig-draw-canvas'));
       panel.querySelector('#sig-ink-color').addEventListener('input', e => sigPad.setColor(e.target.value));
       panel.querySelector('#sig-clear').addEventListener('click', () => sigPad.clear());
+      ['#sig-type-text', '#sig-font', '#sig-type-color', '#sig-add-date'].forEach(sel => {
+        panel.querySelector(sel).addEventListener('input', updateTypedPreview);
+        panel.querySelector(sel).addEventListener('change', updateTypedPreview);
+      });
       panel.querySelectorAll('[data-sigtab]').forEach(btn => btn.addEventListener('click', () => {
         panel.querySelectorAll('[data-sigtab]').forEach(b => b.classList.remove('active'));
         btn.classList.add('active'); sigTab = btn.dataset.sigtab;
         panel.querySelector('#sig-tab-draw').classList.toggle('hidden', sigTab !== 'draw');
         panel.querySelector('#sig-tab-type').classList.toggle('hidden', sigTab !== 'type');
         panel.querySelector('#sig-tab-upload').classList.toggle('hidden', sigTab !== 'upload');
+        if (sigTab === 'type') updateTypedPreview();
       }));
       panel.querySelector('#sig-upload-input').addEventListener('change', e => {
         const f = e.target.files?.[0]; if (!f) return;
@@ -1131,8 +1327,11 @@
         else if (sigTab === 'type') url = FCPro.visualEditor.renderTypedSignatureDataUrl(panel.querySelector('#sig-type-text').value || 'Signature', { font: panel.querySelector('#sig-font').value, color: panel.querySelector('#sig-type-color').value, dateLine: panel.querySelector('#sig-add-date').checked ? new Date().toLocaleDateString() : '' });
         else url = uploadedSigUrl;
         if (!url) return showToast('Upload an image first.', 'warning');
+        saveSigToLibrary(url);
         controller.placeImageCenter(url, 0.28);
       });
+      updateTypedPreview();
+      renderSavedSigs();
     } else {
       panel.querySelector('#ed-quick-text').addEventListener('click', () => {
         if (!controller) return showToast('Upload a PDF first.', 'warning');
@@ -1413,7 +1612,13 @@
       </h3>
       <div class="layers-list" id="wm-layers-list" style="margin-bottom:12px;"></div>
       <div id="wm-t">
-        <div class="field"><input type="text" class="input" id="wm-text" placeholder="Watermark text…"></div>
+        <div class="field" style="margin-bottom:7px;"><input type="text" class="input" id="wm-text" placeholder="Watermark text…"></div>
+        <div class="quick-chips" style="margin-bottom:10px;">
+          <button type="button" class="qchip" data-wmp="CONFIDENTIAL">CONFIDENTIAL</button>
+          <button type="button" class="qchip" data-wmp="DRAFT">DRAFT</button>
+          <button type="button" class="qchip" data-wmp="COPY">COPY</button>
+          <button type="button" class="qchip" data-wmp="PAID">PAID</button>
+        </div>
         <div class="row-2">
           <div class="field"><label class="field-label">Size <span class="range-value" id="wm-fs-v">48</span></label><input type="range" class="range" id="wm-fs" min="12" max="120" value="48"></div>
           <div class="field"><label class="field-label">Color</label><input type="color" class="input" id="wm-col" value="#ef4444" style="padding:3px;height:36px;"></div>
@@ -1461,6 +1666,14 @@
       layers.push(nl); selectedId = nl.id;
       renderLayerList(); syncPanelToLayer(); drawLiveOverlay();
     });
+    panel.querySelectorAll('[data-wmp]').forEach(b => b.addEventListener('click', () => {
+      const l = getSelected();
+      if (l && l.kind === 'text') {
+        l.text = b.dataset.wmp;
+        panel.querySelector('#wm-text').value = l.text;
+        renderLayerList(); drawLiveOverlay();
+      }
+    }));
     panel.querySelector('#wm-text').addEventListener('input', e => { const l = getSelected(); if (l) { l.text = e.target.value; renderLayerList(); drawLiveOverlay(); } });
     panel.querySelector('#wm-font').addEventListener('change', e => { const l = getSelected(); if (l) { l.fontFamily = e.target.value; drawLiveOverlay(); } });
     panel.querySelector('#wm-bold').addEventListener('change', e => { const l = getSelected(); if (l) { l.bold = e.target.checked; drawLiveOverlay(); } });
@@ -1506,11 +1719,13 @@
   }
 
   /* ----------------------------------------------------------------------
-     7. PAGE NUMBERS (Live Visual PDF Overlay Preview!)
+     7. PAGE NUMBERS (Live Visual PDF Overlay + Bates + Facing-Page Mirror!)
      ---------------------------------------------------------------------- */
   function mountPageNumbers(root, { initialFiles = [], onChainTool }) {
     const { main, panel, progress, results } = makeTwoCol(root);
     let sourceFile = null, stage = null, position = 'bottom-center';
+
+    const mirrorPos = (p) => p.endsWith('-left') ? p.replace('-left', '-right') : p.endsWith('-right') ? p.replace('-right', '-left') : p;
 
     const drawOverlay = (ctx, { w, h, pageWpt, currentPage, totalPages }) => {
       ctx.clearRect(0, 0, w, h);
@@ -1522,14 +1737,19 @@
       const fontSizePt = parseInt(panel.querySelector('#pn-size').value, 10) || 11;
       const marginPt = parseInt(panel.querySelector('#pn-margin').value, 10) || 28;
       const color = panel.querySelector('#pn-col').value || '#334155';
+      const facing = panel.querySelector('#pn-facing').checked;
+      const customTpl = panel.querySelector('#pn-tpl').value.trim();
 
       const totalDisplay = totalPages - (skipFirst ? 1 : 0) + (startNumber - 1);
       const num = (currentPage - 1) - (skipFirst ? 1 : 0) + startNumber;
       let text = String(num);
-      if (fmt === 'slash') text = `${num} / ${totalDisplay}`;
+      if (customTpl) text = customTpl.replace(/\{n\}/g, String(num)).replace(/\{total\}/g, String(totalDisplay)).replace(/\{bates\}/g, String(num).padStart(4, '0'));
+      else if (fmt === 'bates') text = String(num).padStart(4, '0');
+      else if (fmt === 'slash') text = `${num} / ${totalDisplay}`;
       else if (fmt === 'page') text = `Page ${num}`;
       else if (fmt === 'page-of') text = `Page ${num} of ${totalDisplay}`;
 
+      const effPos = (facing && currentPage % 2 === 0) ? mirrorPos(position) : position;
       const scale = w / Math.max(1, pageWpt);
       const px = Math.max(9, fontSizePt * scale);
       const pad = marginPt * scale;
@@ -1537,10 +1757,10 @@
       ctx.save();
       ctx.font = `500 ${px}px Inter, Helvetica, sans-serif`;
       ctx.fillStyle = color;
-      ctx.textBaseline = position.startsWith('top') ? 'top' : 'bottom';
-      ctx.textAlign = position.endsWith('left') ? 'left' : position.endsWith('right') ? 'right' : 'center';
-      const x = position.endsWith('left') ? pad : position.endsWith('right') ? w - pad : w / 2;
-      const y = position.startsWith('top') ? pad : h - pad;
+      ctx.textBaseline = effPos.startsWith('top') ? 'top' : 'bottom';
+      ctx.textAlign = effPos.endsWith('left') ? 'left' : effPos.endsWith('right') ? 'right' : 'center';
+      const x = effPos.endsWith('left') ? pad : effPos.endsWith('right') ? w - pad : w / 2;
+      const y = effPos.startsWith('top') ? pad : h - pad;
       ctx.fillText(text, x, y);
       ctx.restore();
     };
@@ -1566,11 +1786,12 @@
         </div>
       </div>
       <div class="field"><label class="field-label">Format</label>
-        <select class="select" id="pn-fmt"><option value="page-of">Page 1 of N</option><option value="slash">1 / N</option><option value="page">Page 1</option><option value="num">1</option></select>
+        <select class="select" id="pn-fmt"><option value="page-of">Page 1 of N</option><option value="slash">1 / N</option><option value="page">Page 1</option><option value="num">1</option><option value="bates">0001 (Bates)</option></select>
       </div>
       <details class="tool-settings">
         <summary>⚙ Settings</summary>
         <div class="tool-settings-body">
+          <div class="field"><label class="field-label">Custom Template</label><input class="input" id="pn-tpl" placeholder="e.g. DOC-{bates} or {n}/{total}"></div>
           <div class="row-2">
             <div class="field"><label class="field-label">Start</label><input type="number" class="input" id="pn-start" min="0" value="1"></div>
             <div class="field"><label class="field-label">Size</label><input type="number" class="input" id="pn-size" min="7" max="32" value="11"></div>
@@ -1580,6 +1801,7 @@
             <div class="field"><label class="field-label">Color</label><input type="color" class="input" id="pn-col" value="#334155" style="padding:3px;height:38px;"></div>
           </div>
           <label class="checkbox-row"><input type="checkbox" id="pn-skip"><span>Skip page 1</span></label>
+          <label class="checkbox-row"><input type="checkbox" id="pn-facing"><span>Facing pages (mirror even)</span></label>
         </div>
       </details>
       <button type="button" class="btn btn-primary btn-lg btn-block" id="pn-run" disabled>Add Numbers</button>
@@ -1590,7 +1812,7 @@
       panel.querySelectorAll('#pn-pos .pos-btn').forEach(x => x.classList.remove('active'));
       b.classList.add('active'); position = b.dataset.p; refresh();
     }));
-    ['#pn-fmt', '#pn-start', '#pn-size', '#pn-margin', '#pn-col', '#pn-skip'].forEach(sel => {
+    ['#pn-fmt', '#pn-tpl', '#pn-start', '#pn-size', '#pn-margin', '#pn-col', '#pn-skip', '#pn-facing'].forEach(sel => {
       panel.querySelector(sel).addEventListener('input', refresh);
       panel.querySelector(sel).addEventListener('change', refresh);
     });
@@ -1602,11 +1824,13 @@
       try {
         const blob = await pdf.addPageNumbers(sourceFile, {
           position, format: panel.querySelector('#pn-fmt').value,
+          customTemplate: panel.querySelector('#pn-tpl').value,
           startNumber: parseInt(panel.querySelector('#pn-start').value, 10) || 1,
           fontSize: parseInt(panel.querySelector('#pn-size').value, 10) || 11,
           margin: parseInt(panel.querySelector('#pn-margin').value, 10) || 28,
           color: panel.querySelector('#pn-col').value,
-          skipFirst: panel.querySelector('#pn-skip').checked
+          skipFirst: panel.querySelector('#pn-skip').checked,
+          facingPages: panel.querySelector('#pn-facing').checked
         }, (c, t, m) => tracker.update(c, t, m));
         tracker.done('Done'); setTimeout(() => tracker.remove(), 600);
         ui.renderResultsCenter(results, { headline: 'Numbered PDF', defaultSuffix: '_numbered', outputs: [{ originalName: sourceFile.name, ext: 'pdf', blob, originalSize: sourceFile.size }], onChainTool });
@@ -1620,7 +1844,7 @@
   }
 
   /* ----------------------------------------------------------------------
-     8. CROP & RESIZE PDF (Live Visual Crop + Printer Pages + Clean Settings)
+     8. CROP & RESIZE PDF (Live Visual Crop + 1-Click Auto-Trim White Margins!)
      ---------------------------------------------------------------------- */
   function mountCropResizePdf(root, { initialFiles = [], onChainTool }) {
     const { main, panel, progress, results } = makeTwoCol(root);
@@ -1647,6 +1871,35 @@
         const kh = Math.max(1, Math.round((1 - crop.top - crop.bottom) * pageHpt));
         dimEl.textContent = action === 'crop' ? `${kw} × ${kh} pt` : `${Math.round(pageWpt)} × ${Math.round(pageHpt)} pt`;
       }
+    };
+
+    const autoTrimMargins = () => {
+      const base = main.querySelector('#cr-base-canvas');
+      if (!base || !base.width || !base.height) return;
+      const w = base.width, h = base.height;
+      const data = base.getContext('2d').getImageData(0, 0, w, h).data;
+      let minX = w, minY = h, maxX = 0, maxY = 0, found = false;
+      const step = 2;
+      for (let y = 0; y < h; y += step) {
+        for (let x = 0; x < w; x += step) {
+          const idx = (y * w + x) * 4;
+          if (data[idx] < 245 || data[idx + 1] < 245 || data[idx + 2] < 245) {
+            if (x < minX) minX = x; if (x > maxX) maxX = x;
+            if (y < minY) minY = y; if (y > maxY) maxY = y;
+            found = true;
+          }
+        }
+      }
+      if (!found || maxX <= minX || maxY <= minY) return showToast('No dark content margins detected.', 'warning');
+      const padPx = Math.round(Math.min(w, h) * 0.02);
+      crop.left = Math.max(0, (minX - padPx) / w);
+      crop.right = Math.max(0, (w - (maxX + padPx)) / w);
+      crop.top = Math.max(0, (minY - padPx) / h);
+      crop.bottom = Math.max(0, (h - (maxY + padPx)) / h);
+      clampCrop();
+      syncInputsFromCrop();
+      drawCropOverlay();
+      showToast('Margins auto-trimmed', 'success', 1400);
     };
 
     const resolvePageRangeString = () => {
@@ -1761,6 +2014,7 @@
               <span class="savings-badge" id="cr-page-status">Selected</span>
             </div>
             <div class="toolbar-group">
+              <button type="button" class="btn btn-secondary btn-xs" id="cr-auto-trim" title="Auto-detect white margins">✨ Auto-Trim</button>
               <button type="button" class="btn btn-secondary btn-xs" id="cr-reset">Reset</button>
               <button type="button" class="btn btn-secondary btn-xs" id="cr-ch">Change</button>
             </div>
@@ -1834,6 +2088,7 @@
 
       main.querySelector('#cr-prev').addEventListener('click', () => { if (currentPage > 1) { currentPage--; renderPage(-1); } });
       main.querySelector('#cr-next').addEventListener('click', () => { if (currentPage < totalPages) { currentPage++; renderPage(1); } });
+      main.querySelector('#cr-auto-trim').addEventListener('click', autoTrimMargins);
       main.querySelector('#cr-reset').addEventListener('click', () => { crop = { left: 0, top: 0, right: 0, bottom: 0 }; syncInputsFromCrop(); drawCropOverlay(); });
       main.querySelector('#cr-ch').addEventListener('click', () => { sourceFile = null; cropCleanup?.(); cropCleanup = null; pdfDoc?.destroy?.(); pdfDoc = null; results.innerHTML = ''; renderEmpty(); panel.querySelector('#cr-run').disabled = true; });
       panel.querySelector('#cr-run').disabled = false;
@@ -1931,7 +2186,7 @@
   }
 
   /* ----------------------------------------------------------------------
-     9. METADATA (Live Thumbnail + Clean Properties + Settings Drawer)
+     9. METADATA (Live Thumbnail + Page Spec Info + Clean Properties)
      ---------------------------------------------------------------------- */
   function mountMetadataPdf(root, { initialFiles = [], onChainTool }) {
     const { main, panel, results } = makeTwoCol(root);
@@ -1944,14 +2199,19 @@
       const { canvas } = await pdf.renderPdfPageToCanvas(doc, 1, { scale: 0.45 });
       const thumbUrl = canvas.toDataURL('image/jpeg', 0.8);
       await doc.destroy?.();
+      const mmW = Math.round((meta.pageWidthPt || 0) * 0.352778);
+      const mmH = Math.round((meta.pageHeightPt || 0) * 0.352778);
 
       main.innerHTML = `
         <div class="file-pill-bar">
-          <div class="toolbar-group"><strong>${escapeHtml(file.name)}</strong><span class="fmt-chip">${meta.pageCount}p</span></div>
+          <div class="toolbar-group"><strong>${escapeHtml(file.name)}</strong><span class="fmt-chip">${meta.pageCount}p · ${formatBytes(file.size)}</span></div>
           <button type="button" class="btn btn-secondary btn-xs" id="md-ch">Change</button>
         </div>
         <div class="meta-edit-grid">
-          <div class="meta-thumb-wrap"><img src="${thumbUrl}" alt="Page 1"></div>
+          <div>
+            <div class="meta-thumb-wrap"><img src="${thumbUrl}" alt="Page 1"></div>
+            <div style="margin-top:8px;text-align:center;font-family:var(--font-mono);font-size:0.72rem;color:var(--text-tertiary);">${meta.pageWidthPt} × ${meta.pageHeightPt} pt (${mmW} × ${mmH} mm)</div>
+          </div>
           <div>
             <div class="field"><label class="field-label">Title</label><input class="input" id="md-title" value="${escapeHtml(meta.title)}"></div>
             <div class="field"><label class="field-label">Author</label><input class="input" id="md-author" value="${escapeHtml(meta.author)}"></div>
@@ -1997,7 +2257,7 @@
   }
 
   /* ----------------------------------------------------------------------
-     10. REPAIR & FLATTEN PDF (Live Preview + Clean Mode Switch)
+     10. REPAIR & FLATTEN PDF (Live Preview + Grayscale B&W Print Option)
      ---------------------------------------------------------------------- */
   function mountFlattenPdf(root, { initialFiles = [], onChainTool }) {
     const { main, panel, progress, results } = makeTwoCol(root);
@@ -2019,10 +2279,11 @@
         <button type="button" class="preset-card active" data-fm="repair"><div><div class="preset-card-title">Repair &amp; Flatten</div><div class="preset-card-desc">Lossless vector</div></div></button>
         <button type="button" class="preset-card" data-fm="raster-flatten"><div><div class="preset-card-title">Read-Only Lock</div><div class="preset-card-desc">Flat pages</div></div></button>
       </div>
-      <details class="tool-settings hidden" id="fl-dw">
+      <details class="tool-settings" id="fl-dw">
         <summary>⚙ Settings</summary>
         <div class="tool-settings-body">
-          <div class="field"><label class="field-label"><span>DPI</span><span class="range-value" id="fl-dv">180</span></label><input type="range" class="range" id="fl-dpi" min="100" max="300" step="20" value="180"></div>
+          <div class="field" id="fl-dpi-wrap"><label class="field-label"><span>DPI</span><span class="range-value" id="fl-dv">180</span></label><input type="range" class="range" id="fl-dpi" min="100" max="300" step="20" value="180"></div>
+          <label class="checkbox-row"><input type="checkbox" id="fl-gray"><span>Grayscale (B&amp;W Print)</span></label>
         </div>
       </details>
       <button type="button" class="btn btn-primary btn-lg btn-block" id="fl-run" disabled>Process PDF</button>
@@ -2031,7 +2292,6 @@
     panel.querySelectorAll('[data-fm]').forEach(b => b.addEventListener('click', () => {
       panel.querySelectorAll('[data-fm]').forEach(x => x.classList.remove('active'));
       b.classList.add('active'); mode = b.dataset.fm;
-      panel.querySelector('#fl-dw').classList.toggle('hidden', mode !== 'raster-flatten');
     }));
     panel.querySelector('#fl-dpi').addEventListener('input', e => { panel.querySelector('#fl-dv').textContent = e.target.value; });
     panel.querySelector('#fl-run').addEventListener('click', async () => {
@@ -2039,9 +2299,10 @@
       const btn = panel.querySelector('#fl-run'); btn.disabled = true;
       const tracker = ui.createProgressTracker(progress);
       try {
-        const blob = await pdf.repairOrFlattenPdf(sourceFile, { mode, dpi: parseInt(panel.querySelector('#fl-dpi').value, 10) }, (c, t, m) => tracker.update(c, t, m));
+        const grayscale = panel.querySelector('#fl-gray').checked;
+        const blob = await pdf.repairOrFlattenPdf(sourceFile, { mode, dpi: parseInt(panel.querySelector('#fl-dpi').value, 10), grayscale }, (c, t, m) => tracker.update(c, t, m));
         tracker.done('Done'); setTimeout(() => tracker.remove(), 600);
-        ui.renderResultsCenter(results, { headline: 'PDF Processed', defaultSuffix: mode === 'repair' ? '_repaired' : '_locked', outputs: [{ originalName: sourceFile.name, ext: 'pdf', blob, originalSize: sourceFile.size }], onChainTool });
+        ui.renderResultsCenter(results, { headline: 'PDF Processed', defaultSuffix: grayscale ? '_bw' : (mode === 'repair' ? '_repaired' : '_locked'), outputs: [{ originalName: sourceFile.name, ext: 'pdf', blob, originalSize: sourceFile.size }], onChainTool });
       } catch (err) { tracker.remove(); showToast(err.message, 'error'); }
       finally { btn.disabled = false; }
     });
@@ -2050,7 +2311,7 @@
   }
 
   /* ----------------------------------------------------------------------
-     11. PDF TO IMAGES (Live Page Preview + Output Pixel Resolution Readout!)
+     11. PDF TO IMAGES (Live Page Preview + Pixel Readout + Long Image Stitch!)
      ---------------------------------------------------------------------- */
   function mountPdfToImages(root, { initialFiles = [], onChainTool }) {
     const { main, panel, progress, results } = makeTwoCol(root);
@@ -2061,7 +2322,8 @@
       const { pageWpt, pageHpt } = stage.getPageInfo();
       const pxW = Math.round((pageWpt / 72) * dpi);
       const pxH = Math.round((pageHpt / 72) * dpi);
-      stage.setFooterRight(`${pxW} × ${pxH} px · ${fmt.toUpperCase()}`);
+      const stitch = panel.querySelector('#pi-stitch')?.checked;
+      stage.setFooterRight(`${pxW} × ${pxH} px · ${fmt.toUpperCase()}${stitch ? ' · Long' : ''}`);
     };
 
     const loadFile = async (file) => {
@@ -2098,6 +2360,7 @@
         <div class="tool-settings-body">
           <div class="field"><label class="field-label"><span>Quality</span><span class="range-value" id="pi-qv">92%</span></label><input type="range" class="range" id="pi-q" min="40" max="100" value="92"></div>
           <div class="field"><label class="field-label">Pages</label><input class="input" id="pi-pages" value="all" placeholder="all or 1-3, 5"></div>
+          <label class="checkbox-row"><input type="checkbox" id="pi-stitch"><span>Merge all into 1 long image</span></label>
         </div>
       </details>
       <button type="button" class="btn btn-primary btn-lg btn-block" id="pi-run" disabled>Export Images</button>
@@ -2112,15 +2375,26 @@
       b.classList.add('active'); dpi = parseInt(b.dataset.pidpi, 10); updateResBadge();
     }));
     panel.querySelector('#pi-q').addEventListener('input', e => { panel.querySelector('#pi-qv').textContent = `${e.target.value}%`; });
+    panel.querySelector('#pi-stitch').addEventListener('change', updateResBadge);
     panel.querySelector('#pi-run').addEventListener('click', async () => {
       if (!sourceFile) return;
       const btn = panel.querySelector('#pi-run'); btn.disabled = true;
       const tracker = ui.createProgressTracker(progress);
       try {
-        const imgs = await pdf.pdfToImages(sourceFile, { format: fmt, dpi, quality: parseInt(panel.querySelector('#pi-q').value, 10) / 100, pageRange: panel.querySelector('#pi-pages').value }, (c, t, m) => tracker.update(c, t, m));
+        const stitchLong = panel.querySelector('#pi-stitch').checked;
+        const imgs = await pdf.pdfToImages(sourceFile, { format: fmt, dpi, quality: parseInt(panel.querySelector('#pi-q').value, 10) / 100, pageRange: panel.querySelector('#pi-pages').value, stitchLong }, (c, t, m) => tracker.update(c, t, m));
         tracker.done('Done'); setTimeout(() => tracker.remove(), 600);
         const stem = getBaseName(sourceFile.name);
-        ui.renderResultsCenter(results, { headline: `${imgs.length} Image${imgs.length > 1 ? 's' : ''}`, outputs: imgs.map(im => ({ originalName: `${stem}_p${String(im.pageNumber).padStart(3, '0')}.${im.ext}`, ext: im.ext, blob: im.blob, note: `Page ${im.pageNumber}` })), zipName: `${stem}_images.zip`, onChainTool });
+        ui.renderResultsCenter(results, {
+          headline: stitchLong ? 'Long Image Ready' : `${imgs.length} Image${imgs.length > 1 ? 's' : ''}`,
+          outputs: imgs.map(im => ({
+            originalName: im.stitchedPages ? `${stem}_long.${im.ext}` : `${stem}_p${String(im.pageNumber).padStart(3, '0')}.${im.ext}`,
+            ext: im.ext, blob: im.blob,
+            note: im.stitchedPages ? `${im.stitchedPages}p stitched` : `Page ${im.pageNumber}`
+          })),
+          zipName: `${stem}_images.zip`,
+          onChainTool
+        });
       } catch (err) { tracker.remove(); showToast(err.message, 'error'); }
       finally { btn.disabled = false; }
     });
@@ -2129,26 +2403,42 @@
   }
 
   /* ----------------------------------------------------------------------
-     12. PDF TO WORD & PDF TO TEXT (Instant Live Extracted Preview!)
+     12. PDF TO WORD & PDF TO TEXT (Instant Live Preview + Live Search!)
      ---------------------------------------------------------------------- */
   function mountPdfExtract(root, { isDocx = false, initialFiles = [], onChainTool }) {
     const { main, panel, progress, results } = makeTwoCol(root);
-    let sourceFile = null, cachedPages = null, fmt = 'txt';
+    let sourceFile = null, cachedPages = null, fmt = 'txt', searchQuery = '';
+
+    const highlightMatches = (str, q) => {
+      const esc = escapeHtml(str);
+      if (!q) return esc;
+      const re = new RegExp(`(${q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
+      return esc.replace(re, '<mark class="ex-mark">$1</mark>');
+    };
 
     const renderLiveOutput = () => {
       const box = main.querySelector('#ex-preview');
       if (!box || !cachedPages) return;
+      const fullText = cachedPages.map(p => p.text).join('\n');
+      const wordCount = fullText.trim() ? fullText.trim().split(/\s+/).length : 0;
+      const q = searchQuery.trim();
+      const matchCount = q ? (fullText.match(new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi')) || []).length : 0;
+
+      const statsEl = main.querySelector('#ex-stats');
+      if (statsEl) statsEl.textContent = `${wordCount.toLocaleString()} words${q ? ` · ${matchCount} match${matchCount === 1 ? '' : 'es'}` : ''}`;
+
       if (isDocx) {
         const hdrs = panel.querySelector('#ex-hdrs')?.checked;
-        box.innerHTML = `<div class="md-preview">${cachedPages.map(p => `${hdrs ? `<h3>Page ${p.pageNumber}</h3>` : ''}${p.lines.map(l => `<p>${escapeHtml(l)}</p>`).join('')}`).join('<hr style="border:none;border-top:1px solid var(--border-light);margin:14px 0;">')}</div>`;
+        box.innerHTML = `<div class="md-preview">${cachedPages.map(p => `${hdrs ? `<h3>Page ${p.pageNumber}</h3>` : ''}${p.lines.map(l => `<p>${highlightMatches(l, q)}</p>`).join('')}`).join('<hr style="border:none;border-top:1px solid var(--border-light);margin:14px 0;">')}</div>`;
       } else {
         const formatted = pdf.formatExtractedPages(cachedPages, fmt);
+        const filtered = q ? formatted.content.split('\n').filter(ln => ln.toLowerCase().includes(q.toLowerCase())).join('\n') : formatted.content;
         box.innerHTML = `
           <div class="toolbar-strip" style="margin-bottom:8px;">
             <span class="fmt-chip">${formatted.ext.toUpperCase()} · ${formatted.content.length.toLocaleString()} chars</span>
             <button type="button" class="btn btn-secondary btn-xs" id="ex-copy">Copy</button>
           </div>
-          <textarea class="textarea" readonly style="min-height:320px;">${escapeHtml(formatted.content.slice(0, 80000))}</textarea>
+          <textarea class="textarea" readonly style="min-height:310px;">${escapeHtml((filtered || '(No matching lines)').slice(0, 80000))}</textarea>
         `;
         box.querySelector('#ex-copy').addEventListener('click', async () => {
           try { await navigator.clipboard.writeText(formatted.content); showToast('Copied', 'success', 1600); } catch (_) {}
@@ -2170,15 +2460,19 @@
 
     const loadFile = async (file) => {
       if (detectFileType(file) !== 'pdf') return showToast('PDF only.', 'warning');
-      sourceFile = file;
+      sourceFile = file; searchQuery = '';
       const cnt = await pdf.getPdfPageCount(file);
       main.innerHTML = `
         <div class="file-pill-bar">
-          <div class="toolbar-group"><strong>${escapeHtml(file.name)}</strong><span class="fmt-chip">${cnt}p</span></div>
-          <button type="button" class="btn btn-secondary btn-xs" id="ex-ch">Change</button>
+          <div class="toolbar-group"><strong>${escapeHtml(file.name)}</strong><span class="fmt-chip">${cnt}p</span><span class="fmt-chip" id="ex-stats"></span></div>
+          <div class="toolbar-group">
+            <input type="search" class="input" id="ex-search" placeholder="Search text…" style="width:165px;padding:5px 9px;font-size:0.78rem;">
+            <button type="button" class="btn btn-secondary btn-xs" id="ex-ch">Change</button>
+          </div>
         </div>
         <div id="ex-preview"></div>
       `;
+      main.querySelector('#ex-search').addEventListener('input', e => { searchQuery = e.target.value; renderLiveOutput(); });
       main.querySelector('#ex-ch').addEventListener('click', () => { sourceFile = null; cachedPages = null; results.innerHTML = ''; renderEmpty(); panel.querySelector('#ex-run').disabled = true; });
       panel.querySelector('#ex-run').disabled = false;
       await extractLive();

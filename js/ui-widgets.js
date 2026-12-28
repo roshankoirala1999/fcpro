@@ -159,13 +159,15 @@
         <span class="chain-label">Continue editing in:</span>
         ${isSinglePdf ? `
           <button class="btn btn-secondary btn-xs" data-chain="compress-pdf">Compress</button>
-          <button class="btn btn-secondary btn-xs" data-chain="edit-pdf">Edit / Annotate</button>
+          <button class="btn btn-secondary btn-xs" data-chain="edit-pdf">Edit</button>
           <button class="btn btn-secondary btn-xs" data-chain="sign-pdf">Sign</button>
-          <button class="btn btn-secondary btn-xs" data-chain="organize-pdf">Organize / Rotate</button>
+          <button class="btn btn-secondary btn-xs" data-chain="split-pdf">Split</button>
+          <button class="btn btn-secondary btn-xs" data-chain="organize-pdf">Organize</button>
           <button class="btn btn-secondary btn-xs" data-chain="watermark-pdf">Watermark</button>
-          <button class="btn btn-secondary btn-xs" data-chain="crop-resize-pdf">Crop &amp; Resize</button>
-          <button class="btn btn-secondary btn-xs" data-chain="page-numbers">Page Numbers</button>
+          <button class="btn btn-secondary btn-xs" data-chain="crop-resize-pdf">Crop</button>
+          <button class="btn btn-secondary btn-xs" data-chain="page-numbers">Numbers</button>
           <button class="btn btn-secondary btn-xs" data-chain="pdf-to-images">To Images</button>
+          <button class="btn btn-secondary btn-xs" data-chain="pdf-to-text">To Text</button>
         ` : `
           <button class="btn btn-secondary btn-xs" data-chain="image-compressor">Compress</button>
           <button class="btn btn-secondary btn-xs" data-chain="images-to-pdf">To PDF</button>

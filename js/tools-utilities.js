@@ -152,7 +152,7 @@
   }
 
   function mountDateConverter(root) {
-    let mode = 'ad-to-bs'; // 'ad-to-bs' | 'bs-to-ad'
+    let mode = 'ad-to-bs'; // 'ad-to-bs' | 'bs-to-ad' | 'diff'
 
     const now = new Date();
     const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
@@ -163,9 +163,10 @@
     root.innerHTML = `
       <div class="workspace-layout">
         <div class="ws-main-card">
-          <div class="seg-group" style="margin-bottom:18px;max-width:340px;">
+          <div class="seg-group" style="margin-bottom:18px;max-width:420px;">
             <button type="button" class="seg-btn active" data-dm="ad-to-bs">AD → BS</button>
             <button type="button" class="seg-btn" data-dm="bs-to-ad">BS → AD</button>
+            <button type="button" class="seg-btn" data-dm="diff">Duration</button>
           </div>
 
           <div id="dc-ad-box">
@@ -190,6 +191,19 @@
             </div>
           </div>
 
+          <div id="dc-diff-box" class="hidden">
+            <div class="row-2">
+              <div class="field">
+                <label class="field-label">From (AD)</label>
+                <input type="date" class="input" id="dc-diff-a" value="1999-09-09">
+              </div>
+              <div class="field">
+                <label class="field-label">To (AD)</label>
+                <input type="date" class="input" id="dc-diff-b" value="${todayAdStr}">
+              </div>
+            </div>
+          </div>
+
           <button type="button" class="btn btn-primary btn-lg" id="dc-convert-btn" style="margin-top:4px;">Convert</button>
 
           <div id="dc-result-area" style="margin-top:20px;"></div>
@@ -207,6 +221,7 @@
             <div class="date-stat-val">${todayBs.day} ${BS_MONTHS_EN[todayBs.month - 1]} ${todayBs.year} BS</div>
             <div class="date-stat-sub">${DAYS_NP[now.getDay()]} · ${toNepaliDigits(`${todayBs.year}-${pad2(todayBs.month)}-${pad2(todayBs.day)}`)}</div>
           </div>
+          <div id="dc-mini-cal" style="margin-top:14px;"></div>
         </div>
       </div>
     `;
@@ -217,7 +232,10 @@
     const bsTextEl = root.querySelector('#dc-bs-text');
     const adTextEl = root.querySelector('#dc-ad-text');
     const adPickEl = root.querySelector('#dc-ad-picker');
+    const diffAEl = root.querySelector('#dc-diff-a');
+    const diffBEl = root.querySelector('#dc-diff-b');
     const resArea = root.querySelector('#dc-result-area');
+    const miniCalEl = root.querySelector('#dc-mini-cal');
 
     const populateBsDays = (selDay = 1) => {
       const maxD = (BS_MONTH_DAYS[parseInt(bsYEl.value, 10)] || [])[parseInt(bsMEl.value, 10) - 1] || 30;
@@ -226,8 +244,84 @@
     };
     populateBsDays(todayBs.day);
 
+    const renderMiniBsCalendar = (bsObj) => {
+      if (!miniCalEl || !bsObj || !BS_MONTH_DAYS[bsObj.year]) return;
+      const daysInMonth = BS_MONTH_DAYS[bsObj.year][bsObj.month - 1];
+      const firstAd = bsToAd(bsObj.year, bsObj.month, 1);
+      const startDow = firstAd.weekday;
+      const cells = [];
+      for (let i = 0; i < startDow; i++) cells.push('<span class="cal-cell empty"></span>');
+      for (let d = 1; d <= daysInMonth; d++) {
+        const dow = (startDow + d - 1) % 7;
+        const isSel = d === bsObj.day;
+        const isSat = dow === 6;
+        cells.push(`<button type="button" class="cal-cell ${isSel ? 'active' : ''} ${isSat ? 'sat' : ''}" data-cd="${d}">${d}</button>`);
+      }
+      miniCalEl.innerHTML = `
+        <div class="bs-mini-cal">
+          <div class="bs-cal-head">
+            <span>${BS_MONTHS_EN[bsObj.month - 1]} ${bsObj.year} BS</span>
+            <span class="bs-cal-np">${BS_MONTHS_NP[bsObj.month - 1]} ${toNepaliDigits(bsObj.year)}</span>
+          </div>
+          <div class="bs-cal-grid bs-cal-dow"><span>S</span><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span class="sat">S</span></div>
+          <div class="bs-cal-grid">${cells.join('')}</div>
+        </div>
+      `;
+      miniCalEl.querySelectorAll('[data-cd]').forEach(btn => btn.addEventListener('click', () => {
+        const day = parseInt(btn.dataset.cd, 10);
+        const adRes = bsToAd(bsObj.year, bsObj.month, day);
+        const adIso = `${adRes.year}-${pad2(adRes.month)}-${pad2(adRes.day)}`;
+        adTextEl.value = adIso; adPickEl.value = adIso;
+        bsYEl.value = bsObj.year; bsMEl.value = bsObj.month; populateBsDays(day);
+        bsTextEl.value = `${bsObj.year}-${pad2(bsObj.month)}-${pad2(day)}`;
+        if (mode === 'diff') {
+          mode = 'bs-to-ad';
+          root.querySelectorAll('[data-dm]').forEach(b => b.classList.toggle('active', b.dataset.dm === mode));
+          root.querySelector('#dc-ad-box').classList.add('hidden');
+          root.querySelector('#dc-bs-box').classList.remove('hidden');
+          root.querySelector('#dc-diff-box').classList.add('hidden');
+        }
+        renderResult();
+      }));
+    };
+
     const renderResult = () => {
       try {
+        if (mode === 'diff') {
+          const pA = parseYMD(diffAEl.value), pB = parseYMD(diffBEl.value);
+          if (!pA || !pB) throw new Error('Pick both dates');
+          const rA = adToBs(pA.y, pA.m, pA.d), rB = adToBs(pB.y, pB.m, pB.d);
+          const absDays = Math.abs(Math.round((rB.adUtc - rA.adUtc) / MS_PER_DAY));
+          const span = computeAgeBreakdown(rA.adUtc, rB.adUtc);
+          const weeks = Math.floor(absDays / 7), remDays = absDays % 7;
+          const bsA = `${rA.day} ${BS_MONTHS_EN[rA.month - 1]} ${rA.year} BS`;
+          const bsB = `${rB.day} ${BS_MONTHS_EN[rB.month - 1]} ${rB.year} BS`;
+          const copyText = `${diffAEl.value} (${bsA}) to ${diffBEl.value} (${bsB}) = ${absDays} days (${span.years}y ${span.months}m ${span.days}d)`;
+
+          resArea.innerHTML = `
+            <div class="date-result-card">
+              <div class="date-result-top">
+                <div>
+                  <div class="date-result-badge">Date Duration</div>
+                  <div class="date-result-main">${absDays.toLocaleString('en-US')} Days</div>
+                  <div class="date-result-code">${span.years}y ${span.months}m ${span.days}d · ${weeks.toLocaleString()}w ${remDays}d</div>
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" id="dc-copy-btn">Copy</button>
+              </div>
+              <div class="date-metrics-grid">
+                <div class="date-metric"><div class="date-metric-k">Start BS</div><div class="date-metric-v" style="font-size:0.96rem;">${bsA}</div><div class="date-metric-s">${DAYS_EN[rA.weekday]}</div></div>
+                <div class="date-metric"><div class="date-metric-k">End BS</div><div class="date-metric-v" style="font-size:0.96rem;">${bsB}</div><div class="date-metric-s">${DAYS_EN[rB.weekday]}</div></div>
+                <div class="date-metric"><div class="date-metric-k">Hours</div><div class="date-metric-v" style="font-size:0.96rem;">${(absDays * 24).toLocaleString()}</div><div class="date-metric-s">${(absDays * 1440).toLocaleString()} min</div></div>
+              </div>
+            </div>
+          `;
+          resArea.querySelector('#dc-copy-btn').addEventListener('click', async () => {
+            try { await navigator.clipboard.writeText(copyText); showToast('Copied', 'success', 1600); } catch (_) {}
+          });
+          renderMiniBsCalendar(rB);
+          return;
+        }
+
         let adObj, bsObj, weekday, adUtc;
         if (mode === 'ad-to-bs') {
           const parsed = parseYMD(adTextEl.value);
@@ -256,6 +350,16 @@
           : diffDays > 0
             ? `${absDays.toLocaleString('en-US')} days passed`
             : `${absDays.toLocaleString('en-US')} days remaining`;
+
+        // Next birthday/anniversary countdown for past dates
+        let nextAnnivText = '';
+        if (diffDays > 0) {
+          let nextYr = now.getFullYear();
+          let nextUtc = Date.UTC(nextYr, adObj.month - 1, adObj.day);
+          if (nextUtc < todayUtc) nextUtc = Date.UTC(nextYr + 1, adObj.month - 1, adObj.day);
+          const until = Math.round((nextUtc - todayUtc) / MS_PER_DAY);
+          nextAnnivText = until === 0 ? '🎉 Today!' : `Next in ${until}d`;
+        }
 
         const bsIso = `${bsObj.year}-${pad2(bsObj.month)}-${pad2(bsObj.day)}`;
         const adIso = `${adObj.year}-${pad2(adObj.month)}-${pad2(adObj.day)}`;
@@ -288,7 +392,7 @@
               <div class="date-metric">
                 <div class="date-metric-k">${diffDays >= 0 ? 'Days Passed' : 'Days Remaining'}</div>
                 <div class="date-metric-v">${absDays.toLocaleString('en-US')}</div>
-                <div class="date-metric-s">${escapeHtml(spanText)}</div>
+                <div class="date-metric-s">${escapeHtml(spanText)}${nextAnnivText ? ` · ${nextAnnivText}` : ''}</div>
               </div>
               <div class="date-metric">
                 <div class="date-metric-k">${mode === 'ad-to-bs' ? 'AD' : 'BS'}</div>
@@ -301,6 +405,7 @@
         resArea.querySelector('#dc-copy-btn').addEventListener('click', async () => {
           try { await navigator.clipboard.writeText(copyText); showToast('Copied', 'success', 1600); } catch (_) {}
         });
+        renderMiniBsCalendar(bsObj);
       } catch (err) {
         resArea.innerHTML = `<div class="file-pill-bar" style="border-color:var(--danger);color:var(--danger);">${escapeHtml(err.message)}</div>`;
       }
@@ -312,6 +417,8 @@
       mode = btn.dataset.dm;
       root.querySelector('#dc-ad-box').classList.toggle('hidden', mode !== 'ad-to-bs');
       root.querySelector('#dc-bs-box').classList.toggle('hidden', mode !== 'bs-to-ad');
+      root.querySelector('#dc-diff-box').classList.toggle('hidden', mode !== 'diff');
+      root.querySelector('#dc-convert-btn').textContent = mode === 'diff' ? 'Calculate' : 'Convert';
       renderResult();
     }));
 
@@ -346,6 +453,8 @@
     bsYEl.addEventListener('change', () => { populateBsDays(parseInt(bsDEl.value, 10) || 1); syncBsFromDropdowns(); });
     bsMEl.addEventListener('change', () => { populateBsDays(parseInt(bsDEl.value, 10) || 1); syncBsFromDropdowns(); });
     bsDEl.addEventListener('change', syncBsFromDropdowns);
+    diffAEl.addEventListener('change', renderResult);
+    diffBEl.addEventListener('change', renderResult);
 
     root.querySelector('#dc-today-ad').addEventListener('click', () => { adTextEl.value = todayAdStr; adPickEl.value = todayAdStr; renderResult(); });
     root.querySelector('#dc-today-bs').addEventListener('click', () => {
