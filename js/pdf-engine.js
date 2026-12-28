@@ -919,14 +919,20 @@
     const { PDFDocument, StandardFonts, rgb } = getPdfLib();
     const {
       position = 'bottom-center', format = 'page-of', startNumber = 1,
-      skipFirst = false, fontSize = 11, margin = 28, color = '#334155',
+      startFromPage = 1, skipFirst = false, fontSize = 11, margin = 28, color = '#000000',
       prefix = '', facingPages = false, customTemplate = ''
     } = options;
     const pdfDoc = await PDFDocument.load(new Uint8Array(await file.arrayBuffer()), { ignoreEncryption: true });
     const pages = pdfDoc.getPages();
     const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
-    const c = hexToRgb01(color);
-    const totalDisplay = pages.length - (skipFirst ? 1 : 0) + (startNumber - 1);
+    const c = hexToRgb01(color || '#000000');
+
+    const parsedFrom = parseInt(startFromPage, 10);
+    const firstPage = Math.max(1, skipFirst ? Math.max(2, parsedFrom || 2) : (Number.isFinite(parsedFrom) ? parsedFrom : 1));
+    const parsedCounter = parseInt(startNumber, 10);
+    const counterStart = Number.isFinite(parsedCounter) ? parsedCounter : 1;
+    const numberedCount = Math.max(0, pages.length - (firstPage - 1));
+    const totalDisplay = counterStart + Math.max(0, numberedCount - 1);
 
     const mirrorPosition = (pos) => {
       if (pos.endsWith('-left')) return pos.replace('-left', '-right');
@@ -935,9 +941,10 @@
     };
 
     for (let i = 0; i < pages.length; i++) {
-      if (skipFirst && i === 0) continue;
-      if (onProgress) onProgress(i + 1, pages.length, `Page ${i + 1}/${pages.length}…`);
-      const num = i - (skipFirst ? 1 : 0) + startNumber;
+      const pdfPageNo = i + 1;
+      if (pdfPageNo < firstPage) continue;
+      if (onProgress) onProgress(pdfPageNo, pages.length, `Page ${pdfPageNo}/${pages.length}…`);
+      const num = (pdfPageNo - firstPage) + counterStart;
       let text = String(num);
       if (customTemplate && customTemplate.trim()) {
         text = sanitizeWinAnsi(customTemplate.replace(/\{n\}/g, String(num)).replace(/\{total\}/g, String(totalDisplay)).replace(/\{bates\}/g, String(num).padStart(4, '0')));
@@ -954,7 +961,7 @@
 
       const page = pages[i];
       const { width, height } = page.getSize();
-      const effectivePos = (facingPages && (i + 1) % 2 === 0) ? mirrorPosition(position) : position;
+      const effectivePos = (facingPages && pdfPageNo % 2 === 0) ? mirrorPosition(position) : position;
       const pos = computeAnchor(effectivePos, width, height, font.widthOfTextAtSize(text, fontSize), font.heightAtSize(fontSize), margin);
       page.drawText(text, { x: pos.x, y: pos.y, size: fontSize, font, color: rgb(c.r, c.g, c.b) });
     }

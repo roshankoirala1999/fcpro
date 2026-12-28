@@ -166,6 +166,7 @@
           <button class="btn btn-secondary btn-xs" data-chain="watermark-pdf">Watermark</button>
           <button class="btn btn-secondary btn-xs" data-chain="crop-resize-pdf">Crop</button>
           <button class="btn btn-secondary btn-xs" data-chain="page-numbers">Numbers</button>
+          <button class="btn btn-secondary btn-xs" data-chain="compare-pdf">Compare</button>
           <button class="btn btn-secondary btn-xs" data-chain="pdf-to-images">To Images</button>
           <button class="btn btn-secondary btn-xs" data-chain="pdf-to-text">To Text</button>
         ` : `

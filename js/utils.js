@@ -325,6 +325,16 @@
     });
   }
 
+  function sanitizeWinAnsi(str) {
+    return String(str || '')
+      .replace(/[\u2500-\u257F]+/g, '----------------------------------------')
+      .replace(/[\u2190\u2192]/g, m => m === '\u2190' ? '<-' : '->')
+      .replace(/[\u2018\u2019]/g, "'")
+      .replace(/[\u201C\u201D]/g, '"')
+      .replace(/[\u2026]/g, '...')
+      .replace(/[^\x09\x0A\x0D\x20-\x7E\xA0-\xFF\u2013\u2014\u2022]/g, '?');
+  }
+
   FCPro.utils = {
     trackUrl,
     revokeUrl,
@@ -334,6 +344,7 @@
     getExtension,
     getBaseName,
     sanitizeFilename,
+    sanitizeWinAnsi,
     buildOutputName,
     detectFileType,
     isImageType,

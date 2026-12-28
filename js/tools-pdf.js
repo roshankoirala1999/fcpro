@@ -1727,36 +1727,50 @@
 
     const mirrorPos = (p) => p.endsWith('-left') ? p.replace('-left', '-right') : p.endsWith('-right') ? p.replace('-right', '-left') : p;
 
+    const getNumberingOpts = () => {
+      const rawFrom = panel.querySelector('#pn-from-page').value.trim();
+      const rawStart = panel.querySelector('#pn-start').value.trim();
+      const startFromPage = rawFrom === '' ? 1 : Math.max(1, parseInt(rawFrom, 10) || 1);
+      const parsedStart = rawStart === '' ? 1 : parseInt(rawStart, 10);
+      const startNumber = Number.isFinite(parsedStart) ? parsedStart : 1;
+      return {
+        position,
+        format: panel.querySelector('#pn-fmt').value,
+        customTemplate: panel.querySelector('#pn-tpl').value,
+        startFromPage,
+        startNumber,
+        fontSize: parseInt(panel.querySelector('#pn-size').value, 10) || 11,
+        margin: parseInt(panel.querySelector('#pn-margin').value, 10) || 28,
+        color: panel.querySelector('#pn-col').value || '#000000',
+        facingPages: panel.querySelector('#pn-facing').checked
+      };
+    };
+
     const drawOverlay = (ctx, { w, h, pageWpt, currentPage, totalPages }) => {
       ctx.clearRect(0, 0, w, h);
-      const skipFirst = panel.querySelector('#pn-skip').checked;
-      if (skipFirst && currentPage === 1) return;
+      const opts = getNumberingOpts();
+      if (currentPage < opts.startFromPage) return;
 
-      const startNumber = parseInt(panel.querySelector('#pn-start').value, 10) || 1;
-      const fmt = panel.querySelector('#pn-fmt').value;
-      const fontSizePt = parseInt(panel.querySelector('#pn-size').value, 10) || 11;
-      const marginPt = parseInt(panel.querySelector('#pn-margin').value, 10) || 28;
-      const color = panel.querySelector('#pn-col').value || '#334155';
-      const facing = panel.querySelector('#pn-facing').checked;
-      const customTpl = panel.querySelector('#pn-tpl').value.trim();
+      const numberedCount = Math.max(0, totalPages - (opts.startFromPage - 1));
+      const totalDisplay = opts.startNumber + Math.max(0, numberedCount - 1);
+      const num = (currentPage - opts.startFromPage) + opts.startNumber;
+      const customTpl = opts.customTemplate.trim();
 
-      const totalDisplay = totalPages - (skipFirst ? 1 : 0) + (startNumber - 1);
-      const num = (currentPage - 1) - (skipFirst ? 1 : 0) + startNumber;
       let text = String(num);
       if (customTpl) text = customTpl.replace(/\{n\}/g, String(num)).replace(/\{total\}/g, String(totalDisplay)).replace(/\{bates\}/g, String(num).padStart(4, '0'));
-      else if (fmt === 'bates') text = String(num).padStart(4, '0');
-      else if (fmt === 'slash') text = `${num} / ${totalDisplay}`;
-      else if (fmt === 'page') text = `Page ${num}`;
-      else if (fmt === 'page-of') text = `Page ${num} of ${totalDisplay}`;
+      else if (opts.format === 'bates') text = String(num).padStart(4, '0');
+      else if (opts.format === 'slash') text = `${num} / ${totalDisplay}`;
+      else if (opts.format === 'page') text = `Page ${num}`;
+      else if (opts.format === 'page-of') text = `Page ${num} of ${totalDisplay}`;
 
-      const effPos = (facing && currentPage % 2 === 0) ? mirrorPos(position) : position;
+      const effPos = (opts.facingPages && currentPage % 2 === 0) ? mirrorPos(opts.position) : opts.position;
       const scale = w / Math.max(1, pageWpt);
-      const px = Math.max(9, fontSizePt * scale);
-      const pad = marginPt * scale;
+      const px = Math.max(9, opts.fontSize * scale);
+      const pad = opts.margin * scale;
 
       ctx.save();
       ctx.font = `500 ${px}px Inter, Helvetica, sans-serif`;
-      ctx.fillStyle = color;
+      ctx.fillStyle = opts.color;
       ctx.textBaseline = effPos.startsWith('top') ? 'top' : 'bottom';
       ctx.textAlign = effPos.endsWith('left') ? 'left' : effPos.endsWith('right') ? 'right' : 'center';
       const x = effPos.endsWith('left') ? pad : effPos.endsWith('right') ? w - pad : w / 2;
@@ -1788,19 +1802,19 @@
       <div class="field"><label class="field-label">Format</label>
         <select class="select" id="pn-fmt"><option value="page-of">Page 1 of N</option><option value="slash">1 / N</option><option value="page">Page 1</option><option value="num">1</option><option value="bates">0001 (Bates)</option></select>
       </div>
+      <div class="field"><label class="field-label">Custom Template</label>
+        <input class="input soft-placeholder" id="pn-tpl" placeholder="e.g. Page {n} of {total} or {bates}">
+      </div>
       <details class="tool-settings">
         <summary>⚙ Settings</summary>
         <div class="tool-settings-body">
-          <div class="field"><label class="field-label">Custom Template</label><input class="input" id="pn-tpl" placeholder="e.g. DOC-{bates} or {n}/{total}"></div>
+          <div class="field"><label class="field-label">Numbering start from page</label><input type="number" class="input soft-placeholder" id="pn-from-page" min="1" value="" placeholder="PDF Page no 1"></div>
+          <div class="field"><label class="field-label">Counter start from</label><input type="number" class="input soft-placeholder" id="pn-start" min="0" value="" placeholder="1"></div>
           <div class="row-2">
-            <div class="field"><label class="field-label">Start</label><input type="number" class="input" id="pn-start" min="0" value="1"></div>
             <div class="field"><label class="field-label">Size</label><input type="number" class="input" id="pn-size" min="7" max="32" value="11"></div>
-          </div>
-          <div class="row-2">
             <div class="field"><label class="field-label">Margin</label><input type="number" class="input" id="pn-margin" min="8" max="90" value="28"></div>
-            <div class="field"><label class="field-label">Color</label><input type="color" class="input" id="pn-col" value="#334155" style="padding:3px;height:38px;"></div>
           </div>
-          <label class="checkbox-row"><input type="checkbox" id="pn-skip"><span>Skip page 1</span></label>
+          <div class="field"><label class="field-label">Color</label><input type="color" class="input" id="pn-col" value="#000000" style="padding:3px;height:38px;"></div>
           <label class="checkbox-row"><input type="checkbox" id="pn-facing"><span>Facing pages (mirror even)</span></label>
         </div>
       </details>
@@ -1812,7 +1826,7 @@
       panel.querySelectorAll('#pn-pos .pos-btn').forEach(x => x.classList.remove('active'));
       b.classList.add('active'); position = b.dataset.p; refresh();
     }));
-    ['#pn-fmt', '#pn-tpl', '#pn-start', '#pn-size', '#pn-margin', '#pn-col', '#pn-skip', '#pn-facing'].forEach(sel => {
+    ['#pn-fmt', '#pn-tpl', '#pn-from-page', '#pn-start', '#pn-size', '#pn-margin', '#pn-col', '#pn-facing'].forEach(sel => {
       panel.querySelector(sel).addEventListener('input', refresh);
       panel.querySelector(sel).addEventListener('change', refresh);
     });
@@ -1822,16 +1836,7 @@
       const btn = panel.querySelector('#pn-run'); btn.disabled = true;
       const tracker = ui.createProgressTracker(progress);
       try {
-        const blob = await pdf.addPageNumbers(sourceFile, {
-          position, format: panel.querySelector('#pn-fmt').value,
-          customTemplate: panel.querySelector('#pn-tpl').value,
-          startNumber: parseInt(panel.querySelector('#pn-start').value, 10) || 1,
-          fontSize: parseInt(panel.querySelector('#pn-size').value, 10) || 11,
-          margin: parseInt(panel.querySelector('#pn-margin').value, 10) || 28,
-          color: panel.querySelector('#pn-col').value,
-          skipFirst: panel.querySelector('#pn-skip').checked,
-          facingPages: panel.querySelector('#pn-facing').checked
-        }, (c, t, m) => tracker.update(c, t, m));
+        const blob = await pdf.addPageNumbers(sourceFile, getNumberingOpts(), (c, t, m) => tracker.update(c, t, m));
         tracker.done('Done'); setTimeout(() => tracker.remove(), 600);
         ui.renderResultsCenter(results, { headline: 'Numbered PDF', defaultSuffix: '_numbered', outputs: [{ originalName: sourceFile.name, ext: 'pdf', blob, originalSize: sourceFile.size }], onChainTool });
       } catch (err) { tracker.remove(); showToast(err.message, 'error'); }

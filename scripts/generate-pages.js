@@ -55,6 +55,12 @@ function getToolScripts(toolId, base) {
   } else if (toolId === 'financial-calc') {
     cdns.push(CDN.chartJs, CDN.jsPdf, CDN.autoTbl);
     locals.push('js/tools-utilities.js', 'js/app.js');
+  } else if (toolId === 'compare-pdf') {
+    cdns.push(CDN.pdfLib, CDN.pdfJs, CDN.jszip);
+    locals.push('js/pdf-engine.js', 'js/ui-widgets.js', 'js/tools-compare.js', 'js/app.js');
+  } else if (toolId === 'write-pdf') {
+    cdns.push(CDN.pdfLib, CDN.pdfJs, CDN.jszip, CDN.mammoth, CDN.marked, CDN.docx);
+    locals.push('js/pdf-engine.js', 'js/ui-widgets.js', 'js/tools-writer.js', 'js/app.js');
   } else if (CONVERT_TOOL_IDS.has(toolId)) {
     cdns.push(CDN.pdfLib, CDN.pdfJs, CDN.jszip, CDN.sortable, CDN.mammoth, CDN.xlsx, CDN.marked, CDN.docx);
     locals.push('js/pdf-engine.js', 'js/converters.js', 'js/ui-widgets.js', 'js/tools-convert.js', 'js/app.js');
@@ -358,8 +364,8 @@ ${renderSharedModals()}
 
 function buildToolHtml(tool) {
   const cat = CATEGORIES.find(c => c.id === tool.category) || CATEGORIES[0];
-  const needsSignatureFonts = tool.id === 'sign-pdf';
-  const fontsUrl = needsSignatureFonts
+  const needsScriptFonts = tool.id === 'sign-pdf' || tool.id === 'write-pdf';
+  const fontsUrl = needsScriptFonts
     ? 'https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Dancing+Script:wght@700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap'
     : 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap';
 

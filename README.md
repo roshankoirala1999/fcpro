@@ -6,7 +6,7 @@ Works smoothly on **GitHub Pages, Netlify, any web host, or directly on your PC*
 
 ---
 
-## Features & All 26 Tools
+## Features & All 28 Tools
 
 ### Organize PDF
 - **Merge PDF** — Combine multiple PDFs and images (JPG, PNG, WEBP, GIF, BMP, SVG) with drag-and-drop sorting, per-file rotation, **Alternate & Mix** duplex scan interleaving (with optional reverse 2nd file), page-size matching, margins, and metadata stripping.
@@ -26,11 +26,13 @@ Works smoothly on **GitHub Pages, Netlify, any web host, or directly on your PC*
 - **Edit PDF (Canva-Style Studio)** — Direct inline on-canvas text editing (`+ Text` or `T` key → type right on the PDF, click or double-click anytime later to re-edit), move with **Figma/Canva layer-to-layer & page-center smart snapping**, 4-corner proportional font/image scaling, side-pill text wrapping, bottom circular `↻` rotate handle with angle snap & live degree badge, contextual formatting bar (Font, Size, **B / I / U**, Alignment, Color, Opacity, **Text BG Whiteout Fill**, **`⇆ Flip`** for images, Rotation), **Arrow-key nudging** (`Shift+Arrow` for 10px), **cross-page Copy/Paste (`Ctrl+C/V`)**, **`Ctrl+Scroll` canvas zoom**, z-order (`[` / `]`), plus Draw, Highlight, Rect, Circle, Arrow, Redact, Image, and a full **Layers** panel with Undo/Redo.
 - **Sign PDF** — Draw on a smooth signature pad, type in handwriting fonts with a **live script preview**, or upload a PNG/JPG signature; **auto-saves your last 3 signatures locally** for 1-click reuse; move, resize, flip, rotate, and add inline date/text layers.
 - **Watermark (Live Multi-Layer)** — Create multiple independent **Text** and **Logo** watermark layers at once with **1-tap presets** (`CONFIDENTIAL`, `DRAFT`, `COPY`, `PAID`) while seeing every edit live on the PDF preview, with secondary options tucked cleanly inside **⚙ Settings**.
-- **Page Numbers (Live Preview)** — 6-position grid picker with live header/footer overlay right on the PDF canvas, supporting **Bates (`0001`)** and **Custom Templates** (`{n}`, `{total}`, `{bates}`), plus **Facing Pages** (Left↔Right mirror on even pages), start number, size, margin, color, and Skip Page 1 inside **⚙ Settings**.
+- **Page Numbers (Live Preview)** — 6-position grid picker, Format presets (`Page 1 of N`, `1 / N`, `Page 1`, `1`, `0001 (Bates)`), and **Custom Template** (`{n}`, `{total}`, `{bates}`) right upfront, plus **⚙ Settings** for **Numbering start from page**, **Counter start from**, Size, Margin, Color (black default), and **Facing Pages** (mirror even pages).
 - **Crop & Resize (Visual + Page Scope)** — Live visual PDF preview with a draggable 8-handle crop box, rule-of-thirds overlay, **1-click ✨ Auto-Trim** (automatically detects ink bounds to crop whitespace), printer-style **Pages** selector (**All pages** default, **Current**, **Odd**, **Even**, or **Custom** like `2, 4-6`), and synced **⚙ Margins (pt)** drawer.
+- **Compare PDF (Text + Visual Diff)** — Compare two PDF versions 100% locally with **Side by Side**, **Overlay** (pixel diff), **Slider** curtain, and **Text Diff** inline redline views; filter & step through changes; and export as **Annotated PDF** (searchable + summary), **Side-by-Side Report PDF**, **CSV**, **TXT**, or **PNG**.
 - **Metadata** — Live Page 1 thumbnail with **exact page dimensions (`pt` & `mm`) and file size** alongside Title, Author, Subject, and Keywords, with Creator/Producer tucked in **⚙ Technical** and one-click Strip All.
 
 ### Convert to PDF
+- **Write PDF (Word-Processor Studio)** — Full browser word processor on a live paper sheet with 6 templates (Letter, Invoice, Resume, Minutes, Report), rich formatting ribbon, tables with live row/col controls, pictures, draw-signature modal, checklists, Find & Replace, Outline sidebar, Page Setup (paper size, orientation, margins, headers/footers, page numbers, watermark), local auto-save, open DOCX/MD/HTML/TXT/PDF, and instant client-side vector **Create PDF** / DOCX / Markdown / HTML export.
 - **Images to PDF** — Convert JPG, PNG, WEBP, GIF, BMP, SVG, and ICO into a print-ready PDF with Page Size pills and **⚙ Settings** for **1-up / 2-up / 4-up N-up layouts**, orientation, margin, quality, and metadata stripping.
 - **Word (`.docx`) to PDF** — Instant live `.docx` document preview on load with live word count badge, crisp selectable vector PDF export, and **⚙ Settings**.
 - **Excel & CSV to PDF** — Instant live multi-sheet interactive table preview with **live row search filter** and `rows × cols` badge for `.xlsx`, `.xls`, `.ods`, `.csv`, and `.tsv`, plus vector PDF export and **⚙ Settings**.
@@ -65,27 +67,29 @@ Works smoothly on **GitHub Pages, Netlify, any web host, or directly on your PC*
 
 ## Project Structure
 
-Each of the 26 tools has its own dedicated HTML page at `/<tool-id>/index.html` (e.g., `/date-converter/`, `/financial-calc/`, `/watermark-pdf/`, `/crop-resize-pdf/`) for clean custom URLs, native browser Back/Forward navigation, and fast per-tool script loading. Run `node scripts/generate-pages.js` after editing `js/catalog.js` to regenerate all pages.
+Each of the 28 tools has its own dedicated HTML page at `/<tool-id>/index.html` (e.g., `/write-pdf/`, `/compare-pdf/`, `/date-converter/`, `/financial-calc/`, `/watermark-pdf/`, `/crop-resize-pdf/`) for clean custom URLs, native browser Back/Forward navigation, and fast per-tool script loading. Run `node scripts/generate-pages.js` after editing `js/catalog.js` to regenerate all pages.
 
 ```text
 fcpro/
 ├── index.html                   # Fast multi-page home shell (Settings menu & Developer modal)
-├── <tool-id>/index.html         # 26 dedicated tool pages (/merge-pdf/, /date-converter/, /financial-calc/, ...)
+├── <tool-id>/index.html         # 28 dedicated tool pages (/write-pdf/, /compare-pdf/, /date-converter/, ...)
 ├── scripts/
-│   └── generate-pages.js        # Generates index.html + all 26 dedicated tool HTML pages
+│   └── generate-pages.js        # Generates index.html + all 28 dedicated tool HTML pages
 ├── assets/
-│   └── Toolkit-Pro-Guide.pdf    # Comprehensive 6-page PDF User Manual (all 26 tools)
+│   └── Toolkit-Pro-Guide.pdf    # Comprehensive PDF User Manual (all 28 tools)
 ├── css/
 │   ├── tokens.css               # Vibrant HSL category color tokens & dark theme
-│   └── styles.css               # Responsive layout, @view-transition, layers, crop & calculators
+│   └── styles.css               # Responsive layout, @view-transition, layers, writer, compare & calculators
 ├── js/
 │   ├── utils.js                 # Escaping, page ranges, downloads, ZIP, drop zones
-│   ├── catalog.js               # Single source of truth for all 26 tools & SVG icons
+│   ├── catalog.js               # Single source of truth for all 28 tools & SVG icons
 │   ├── pdf-engine.js            # Core pdf-lib & PDF.js algorithms (multi-layer watermark, surgical compress)
 │   ├── converters.js            # Image/ICO/BMP, Target-KB, DOCX/XLSX/MD/Data/ZIP
 │   ├── visual-editor.js         # Interactive layered canvas PDF editor & signature pad
 │   ├── ui-widgets.js            # Reusable Drop Zone, Progress & Download Center
 │   ├── tools-pdf.js             # PDF workspaces (live layers, multi-layer watermark, visual crop)
+│   ├── tools-compare.js         # Compare PDF studio (word diff, visual overlay, slider, reports)
+│   ├── tools-writer.js          # Write PDF word-processor studio (templates, tables, vector PDF export)
 │   ├── tools-convert.js         # Document, Image, Data & Archive workspaces
 │   ├── tools-utilities.js       # Nepali Date Converter (AD ↔ BS) & Financial Calculator (EMI/SIP/RD)
 │   └── app.js                   # Multi-page URL helpers, IndexedDB file handoff, search & Settings
