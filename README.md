@@ -49,7 +49,7 @@ Works smoothly on **GitHub Pages, Netlify, any web host, or directly on your PC*
 - **ZIP Archive** — Clean Create / Extract toggle with **live archive search** and **in-browser file preview modal** (`👁`) for images, PDFs, text, JSON, CSV, and code inside `.zip` archives.
 
 ### Utilities
-- **Date Converter (AD ↔ BS + Duration)** — Instant live conversion across Bikram Sambat (`2000–2090 BS`) ↔ Gregorian (`1943–2034 AD`), showing English & Nepali script, weekday, **Days Passed / Remaining**, **Next Birthday countdown**, a **Duration** tab between any two dates, and an **interactive Mini BS Month Calendar**.
+- **Date Converter (AD ↔ BS + Duration)** — Instant live conversion across Bikram Sambat (`2000–2090 BS`) ↔ Gregorian (`1943–2034 AD`) with numeric-keypad auto-hyphen input (`0000-00-00 AD/BS`), English & Nepali script, weekday, **Days Passed / Remaining**, **Next Birthday countdown**, a **Duration** tab, and **synced interactive AD & BS Month Calendars**.
 - **Financial Calculator (EMI, SIP & RD)** — Dual-mode NPR calculator: **EMI Calculator** with 4-way target solver (`EMI`, `Principal`, `Rate %`, `Tenure`), interactive sliders, min-EMI validation, and **Breakdown PDF export** (Standard or Custom); plus **SIP / RD Calculator** with deposit frequency, compounding selector, live Chart.js doughnut chart, and Principal/Interest bar.
 
 ---

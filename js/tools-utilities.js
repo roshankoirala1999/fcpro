@@ -155,10 +155,14 @@
     let mode = 'ad-to-bs'; // 'ad-to-bs' | 'bs-to-ad' | 'diff'
 
     const now = new Date();
-    const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
-    const todayAdStr = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+    const todayAd = { year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate() };
+    const todayUtc = Date.UTC(todayAd.year, todayAd.month - 1, todayAd.day);
+    const todayAdStr = `${todayAd.year}-${pad2(todayAd.month)}-${pad2(todayAd.day)}`;
     let todayBs = { year: 2083, month: 9, day: 12 };
-    try { todayBs = adToBs(now.getFullYear(), now.getMonth() + 1, now.getDate()); } catch (_) {}
+    try { todayBs = adToBs(todayAd.year, todayAd.month, todayAd.day); } catch (_) {}
+
+    let lastSyncedAd = { ...todayAd };
+    let lastSyncedBs = { ...todayBs };
 
     root.innerHTML = `
       <div class="workspace-layout">
@@ -172,9 +176,12 @@
           <div id="dc-ad-box">
             <div class="field">
               <label class="field-label"><span>AD Date</span><button type="button" class="btn btn-secondary btn-xs" id="dc-today-ad">Today</button></label>
-              <div style="display:flex;gap:8px;">
-                <input type="text" class="input" id="dc-ad-text" value="1999-09-09" placeholder="YYYY-MM-DD" style="font-family:var(--font-mono);font-size:1rem;">
-                <input type="date" class="input" id="dc-ad-picker" value="1999-09-09" style="max-width:170px;">
+              <div class="dc-ad-row">
+                <div class="dc-masked-wrap">
+                  <div class="dc-ghost-mask" id="dc-ad-ghost" aria-hidden="true"><span class="dc-ghost-typed"></span><span class="dc-ghost-rem">0000-00-00 AD</span></div>
+                  <input type="text" class="dc-masked-input" id="dc-ad-text" value="" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="10" aria-label="AD Date (YYYY-MM-DD)">
+                </div>
+                <input type="date" class="input dc-ad-picker" id="dc-ad-picker" value="">
               </div>
             </div>
           </div>
@@ -182,7 +189,10 @@
           <div id="dc-bs-box" class="hidden">
             <div class="field">
               <label class="field-label"><span>BS Date</span><button type="button" class="btn btn-secondary btn-xs" id="dc-today-bs">Today</button></label>
-              <input type="text" class="input" id="dc-bs-text" value="${todayBs.year}-${pad2(todayBs.month)}-${pad2(todayBs.day)}" placeholder="YYYY-MM-DD" style="font-family:var(--font-mono);font-size:1rem;margin-bottom:10px;">
+              <div class="dc-masked-wrap" style="margin-bottom:10px;">
+                <div class="dc-ghost-mask" id="dc-bs-ghost" aria-hidden="true"><span class="dc-ghost-typed"></span><span class="dc-ghost-rem">0000-00-00 BS</span></div>
+                <input type="text" class="dc-masked-input" id="dc-bs-text" value="" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="10" aria-label="BS Date (YYYY-MM-DD)">
+              </div>
               <div class="row-3">
                 <select class="select" id="dc-bs-y">${Object.keys(BS_MONTH_DAYS).map(y => `<option value="${y}" ${+y === todayBs.year ? 'selected' : ''}>${y} BS</option>`).join('')}</select>
                 <select class="select" id="dc-bs-m">${BS_MONTHS_EN.map((mn, i) => `<option value="${i + 1}" ${i + 1 === todayBs.month ? 'selected' : ''}>${pad2(i + 1)} · ${mn}</option>`).join('')}</select>
@@ -210,18 +220,10 @@
         </div>
 
         <div class="ws-panel-card">
-          <h3 class="panel-title">Today</h3>
-          <div class="date-stat-box">
-            <div class="date-stat-label">English (AD)</div>
-            <div class="date-stat-val">${now.getDate()} ${AD_MONTHS_EN[now.getMonth()]} ${now.getFullYear()}</div>
-            <div class="date-stat-sub">${DAYS_EN[now.getDay()]} · ${todayAdStr}</div>
+          <div class="dc-cals-stack">
+            <div id="dc-ad-cal"></div>
+            <div id="dc-bs-cal"></div>
           </div>
-          <div class="date-stat-box" style="margin-top:10px;">
-            <div class="date-stat-label">Nepali (BS)</div>
-            <div class="date-stat-val">${todayBs.day} ${BS_MONTHS_EN[todayBs.month - 1]} ${todayBs.year} BS</div>
-            <div class="date-stat-sub">${DAYS_NP[now.getDay()]} · ${toNepaliDigits(`${todayBs.year}-${pad2(todayBs.month)}-${pad2(todayBs.day)}`)}</div>
-          </div>
-          <div id="dc-mini-cal" style="margin-top:14px;"></div>
         </div>
       </div>
     `;
@@ -231,11 +233,80 @@
     const bsDEl = root.querySelector('#dc-bs-d');
     const bsTextEl = root.querySelector('#dc-bs-text');
     const adTextEl = root.querySelector('#dc-ad-text');
+    const adGhostEl = root.querySelector('#dc-ad-ghost');
+    const bsGhostEl = root.querySelector('#dc-bs-ghost');
     const adPickEl = root.querySelector('#dc-ad-picker');
     const diffAEl = root.querySelector('#dc-diff-a');
     const diffBEl = root.querySelector('#dc-diff-b');
     const resArea = root.querySelector('#dc-result-area');
-    const miniCalEl = root.querySelector('#dc-mini-cal');
+    const adCalEl = root.querySelector('#dc-ad-cal');
+    const bsCalEl = root.querySelector('#dc-bs-cal');
+
+    const updateGhostMask = (inputEl, ghostEl, suffix) => {
+      if (!ghostEl) return;
+      const val = inputEl.value || '';
+      const template = `0000-00-00 ${suffix}`;
+      let rem = '';
+      if (!val) {
+        rem = template;
+      } else if (/^\d{0,4}(-\d{0,2}(-\d{0,2})?)?$/.test(val) && val.length <= 10) {
+        rem = template.slice(val.length);
+      } else if (parseYMD(val)) {
+        rem = ` ${suffix}`;
+      }
+      ghostEl.querySelector('.dc-ghost-typed').textContent = val;
+      ghostEl.querySelector('.dc-ghost-rem').textContent = rem;
+    };
+
+    const formatTypedDate = (inputEl, prevVal, inputType) => {
+      let raw = (inputEl.value || '').replace(/[०-९]/g, ch => '0123456789'['०१२३४५६७८९'.indexOf(ch)]);
+      const isDeleting = (inputType && inputType.startsWith('delete')) || raw.length < prevVal.length;
+      const caretRaw = inputEl.selectionStart ?? raw.length;
+      const atEnd = caretRaw === raw.length;
+
+      // Support single-digit month followed by separator when typing on desktop (e.g. 2053-5- -> 2053-05-)
+      // and single-digit month/day normalization on paste (e.g. 1999-9-9 -> 1999-09-09)
+      if (!isDeleting) {
+        if (inputType === 'insertFromPaste') {
+          const fullShort = raw.match(/^(\d{4})[-/.\s](\d{1,2})[-/.\s](\d{1,2})$/);
+          if (fullShort) raw = `${fullShort[1]}-${pad2(fullShort[2])}-${pad2(fullShort[3])}`;
+        } else {
+          const singleMonth = raw.match(/^(\d{4})-(\d)[-/.\s]$/);
+          if (singleMonth) raw = `${singleMonth[1]}-0${singleMonth[2]}-`;
+        }
+      }
+
+      const digitsBefore = raw.slice(0, caretRaw).replace(/\D/g, '').length;
+      const digits = raw.replace(/\D/g, '').slice(0, 8);
+
+      let formatted = '';
+      if (isDeleting) {
+        if (digits.length <= 4) formatted = digits;
+        else if (digits.length <= 6) formatted = `${digits.slice(0, 4)}-${digits.slice(4)}`;
+        else formatted = `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6)}`;
+      } else {
+        if (digits.length < 4) formatted = digits;
+        else if (digits.length === 4) formatted = `${digits}-`;
+        else if (digits.length < 6) formatted = `${digits.slice(0, 4)}-${digits.slice(4)}`;
+        else if (digits.length === 6) formatted = `${digits.slice(0, 4)}-${digits.slice(4, 6)}-`;
+        else formatted = `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6)}`;
+      }
+
+      inputEl.value = formatted;
+
+      let nextCaret = formatted.length;
+      if (!atEnd) {
+        let seen = 0;
+        nextCaret = 0;
+        while (nextCaret < formatted.length && seen < digitsBefore) {
+          if (/\d/.test(formatted[nextCaret])) seen++;
+          nextCaret++;
+        }
+        if (!isDeleting && formatted[nextCaret] === '-') nextCaret++;
+      }
+      try { inputEl.setSelectionRange(nextCaret, nextCaret); } catch (_) {}
+      return formatted;
+    };
 
     const populateBsDays = (selDay = 1) => {
       const maxD = (BS_MONTH_DAYS[parseInt(bsYEl.value, 10)] || [])[parseInt(bsMEl.value, 10) - 1] || 30;
@@ -244,8 +315,68 @@
     };
     populateBsDays(todayBs.day);
 
+    const applyPickedDate = (adRes, bsRes, preferMode) => {
+      const adIso = `${adRes.year}-${pad2(adRes.month)}-${pad2(adRes.day)}`;
+      const bsIso = `${bsRes.year}-${pad2(bsRes.month)}-${pad2(bsRes.day)}`;
+      if (mode === 'diff') {
+        mode = preferMode;
+        root.querySelectorAll('[data-dm]').forEach(b => b.classList.toggle('active', b.dataset.dm === mode));
+        root.querySelector('#dc-ad-box').classList.toggle('hidden', mode !== 'ad-to-bs');
+        root.querySelector('#dc-bs-box').classList.toggle('hidden', mode !== 'bs-to-ad');
+        root.querySelector('#dc-diff-box').classList.add('hidden');
+        root.querySelector('#dc-convert-btn').textContent = 'Convert';
+      }
+      if (mode === 'ad-to-bs') {
+        adTextEl.value = adIso;
+        adPickEl.value = adIso;
+        prevAdVal = adIso;
+        updateGhostMask(adTextEl, adGhostEl, 'AD');
+      } else {
+        bsYEl.value = bsRes.year;
+        bsMEl.value = bsRes.month;
+        populateBsDays(bsRes.day);
+        bsTextEl.value = bsIso;
+        prevBsVal = bsIso;
+        updateGhostMask(bsTextEl, bsGhostEl, 'BS');
+      }
+      renderResult(true);
+    };
+
+    const renderMiniAdCalendar = (adObj) => {
+      if (!adCalEl || !adObj) return;
+      const daysInMonth = new Date(Date.UTC(adObj.year, adObj.month, 0)).getUTCDate();
+      const startDow = new Date(Date.UTC(adObj.year, adObj.month - 1, 1)).getUTCDay();
+      const cells = [];
+      for (let i = 0; i < startDow; i++) cells.push('<span class="cal-cell empty"></span>');
+      for (let d = 1; d <= daysInMonth; d++) {
+        const dow = (startDow + d - 1) % 7;
+        const isSel = d === adObj.day;
+        const isSat = dow === 6;
+        cells.push(`<button type="button" class="cal-cell ${isSel ? 'active' : ''} ${isSat ? 'sat' : ''}" data-ad-cd="${d}">${d}</button>`);
+      }
+      adCalEl.innerHTML = `
+        <div class="bs-mini-cal">
+          <div class="bs-cal-head">
+            <span>${AD_MONTHS_EN[adObj.month - 1]} ${adObj.year} AD</span>
+            <span class="bs-cal-np">Gregorian</span>
+          </div>
+          <div class="bs-cal-grid bs-cal-dow"><span>S</span><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span class="sat">S</span></div>
+          <div class="bs-cal-grid">${cells.join('')}</div>
+        </div>
+      `;
+      adCalEl.querySelectorAll('[data-ad-cd]').forEach(btn => btn.addEventListener('click', () => {
+        const day = parseInt(btn.dataset.adCd, 10);
+        try {
+          const bsRes = adToBs(adObj.year, adObj.month, day);
+          applyPickedDate({ year: adObj.year, month: adObj.month, day }, bsRes, 'ad-to-bs');
+        } catch (err) {
+          showToast(err.message, 'warning');
+        }
+      }));
+    };
+
     const renderMiniBsCalendar = (bsObj) => {
-      if (!miniCalEl || !bsObj || !BS_MONTH_DAYS[bsObj.year]) return;
+      if (!bsCalEl || !bsObj || !BS_MONTH_DAYS[bsObj.year]) return;
       const daysInMonth = BS_MONTH_DAYS[bsObj.year][bsObj.month - 1];
       const firstAd = bsToAd(bsObj.year, bsObj.month, 1);
       const startDow = firstAd.weekday;
@@ -257,7 +388,7 @@
         const isSat = dow === 6;
         cells.push(`<button type="button" class="cal-cell ${isSel ? 'active' : ''} ${isSat ? 'sat' : ''}" data-cd="${d}">${d}</button>`);
       }
-      miniCalEl.innerHTML = `
+      bsCalEl.innerHTML = `
         <div class="bs-mini-cal">
           <div class="bs-cal-head">
             <span>${BS_MONTHS_EN[bsObj.month - 1]} ${bsObj.year} BS</span>
@@ -267,29 +398,33 @@
           <div class="bs-cal-grid">${cells.join('')}</div>
         </div>
       `;
-      miniCalEl.querySelectorAll('[data-cd]').forEach(btn => btn.addEventListener('click', () => {
+      bsCalEl.querySelectorAll('[data-cd]').forEach(btn => btn.addEventListener('click', () => {
         const day = parseInt(btn.dataset.cd, 10);
-        const adRes = bsToAd(bsObj.year, bsObj.month, day);
-        const adIso = `${adRes.year}-${pad2(adRes.month)}-${pad2(adRes.day)}`;
-        adTextEl.value = adIso; adPickEl.value = adIso;
-        bsYEl.value = bsObj.year; bsMEl.value = bsObj.month; populateBsDays(day);
-        bsTextEl.value = `${bsObj.year}-${pad2(bsObj.month)}-${pad2(day)}`;
-        if (mode === 'diff') {
-          mode = 'bs-to-ad';
-          root.querySelectorAll('[data-dm]').forEach(b => b.classList.toggle('active', b.dataset.dm === mode));
-          root.querySelector('#dc-ad-box').classList.add('hidden');
-          root.querySelector('#dc-bs-box').classList.remove('hidden');
-          root.querySelector('#dc-diff-box').classList.add('hidden');
+        try {
+          const adRes = bsToAd(bsObj.year, bsObj.month, day);
+          applyPickedDate(adRes, { year: bsObj.year, month: bsObj.month, day }, 'bs-to-ad');
+        } catch (err) {
+          showToast(err.message, 'warning');
         }
-        renderResult();
       }));
     };
 
-    const renderResult = () => {
+    const renderSyncedCalendars = (adObj, bsObj) => {
+      lastSyncedAd = { ...adObj };
+      lastSyncedBs = { ...bsObj };
+      renderMiniAdCalendar(adObj);
+      renderMiniBsCalendar(bsObj);
+    };
+
+    const renderResult = (showErrors = false) => {
       try {
         if (mode === 'diff') {
           const pA = parseYMD(diffAEl.value), pB = parseYMD(diffBEl.value);
-          if (!pA || !pB) throw new Error('Pick both dates');
+          if (!pA || !pB) {
+            if (showErrors) throw new Error('Pick both dates');
+            resArea.innerHTML = '';
+            return;
+          }
           const rA = adToBs(pA.y, pA.m, pA.d), rB = adToBs(pB.y, pB.m, pB.d);
           const absDays = Math.abs(Math.round((rB.adUtc - rA.adUtc) / MS_PER_DAY));
           const span = computeAgeBreakdown(rA.adUtc, rB.adUtc);
@@ -318,22 +453,38 @@
           resArea.querySelector('#dc-copy-btn').addEventListener('click', async () => {
             try { await navigator.clipboard.writeText(copyText); showToast('Copied', 'success', 1600); } catch (_) {}
           });
-          renderMiniBsCalendar(rB);
+          renderSyncedCalendars({ year: pB.y, month: pB.m, day: pB.d }, { year: rB.year, month: rB.month, day: rB.day });
+          return;
+        }
+
+        const activeVal = (mode === 'ad-to-bs' ? adTextEl.value : bsTextEl.value).trim();
+        if (!activeVal) {
+          resArea.innerHTML = '';
+          renderSyncedCalendars(lastSyncedAd, lastSyncedBs);
+          if (showErrors) (mode === 'ad-to-bs' ? adTextEl : bsTextEl).focus();
           return;
         }
 
         let adObj, bsObj, weekday, adUtc;
         if (mode === 'ad-to-bs') {
-          const parsed = parseYMD(adTextEl.value);
-          if (!parsed) throw new Error('Use YYYY-MM-DD');
+          const parsed = parseYMD(activeVal);
+          if (!parsed) {
+            if (showErrors) throw new Error('Enter a valid date (YYYY-MM-DD)');
+            resArea.innerHTML = '';
+            return;
+          }
           const res = adToBs(parsed.y, parsed.m, parsed.d);
           adObj = { year: parsed.y, month: parsed.m, day: parsed.d };
           bsObj = { year: res.year, month: res.month, day: res.day };
           weekday = res.weekday;
           adUtc = res.adUtc;
         } else {
-          const parsed = parseYMD(bsTextEl.value);
-          if (!parsed) throw new Error('Use YYYY-MM-DD');
+          const parsed = parseYMD(activeVal);
+          if (!parsed) {
+            if (showErrors) throw new Error('Enter a valid date (YYYY-MM-DD)');
+            resArea.innerHTML = '';
+            return;
+          }
           const res = bsToAd(parsed.y, parsed.m, parsed.d);
           bsObj = { year: parsed.y, month: parsed.m, day: parsed.d };
           adObj = { year: res.year, month: res.month, day: res.day };
@@ -405,11 +556,18 @@
         resArea.querySelector('#dc-copy-btn').addEventListener('click', async () => {
           try { await navigator.clipboard.writeText(copyText); showToast('Copied', 'success', 1600); } catch (_) {}
         });
-        renderMiniBsCalendar(bsObj);
+        renderSyncedCalendars(adObj, bsObj);
       } catch (err) {
-        resArea.innerHTML = `<div class="file-pill-bar" style="border-color:var(--danger);color:var(--danger);">${escapeHtml(err.message)}</div>`;
+        if (showErrors) {
+          resArea.innerHTML = `<div class="file-pill-bar" style="border-color:var(--danger);color:var(--danger);">${escapeHtml(err.message)}</div>`;
+        } else {
+          resArea.innerHTML = '';
+        }
       }
     };
+
+    let prevAdVal = '';
+    let prevBsVal = '';
 
     root.querySelectorAll('[data-dm]').forEach(btn => btn.addEventListener('click', () => {
       root.querySelectorAll('[data-dm]').forEach(b => b.classList.remove('active'));
@@ -419,50 +577,100 @@
       root.querySelector('#dc-bs-box').classList.toggle('hidden', mode !== 'bs-to-ad');
       root.querySelector('#dc-diff-box').classList.toggle('hidden', mode !== 'diff');
       root.querySelector('#dc-convert-btn').textContent = mode === 'diff' ? 'Calculate' : 'Convert';
-      renderResult();
+      renderResult(false);
     }));
 
-    adPickEl.addEventListener('change', () => { adTextEl.value = adPickEl.value; renderResult(); });
-    adTextEl.addEventListener('input', () => {
-      const p = parseYMD(adTextEl.value);
-      if (p && String(p.y).length === 4) {
-        adPickEl.value = `${p.y}-${pad2(p.m)}-${pad2(p.d)}`;
-        renderResult();
+    adPickEl.addEventListener('change', () => {
+      adTextEl.value = adPickEl.value;
+      prevAdVal = adTextEl.value;
+      updateGhostMask(adTextEl, adGhostEl, 'AD');
+      renderResult(true);
+    });
+
+    adTextEl.addEventListener('input', e => {
+      const formatted = formatTypedDate(adTextEl, prevAdVal, e.inputType);
+      prevAdVal = formatted;
+      updateGhostMask(adTextEl, adGhostEl, 'AD');
+      const digits = formatted.replace(/\D/g, '');
+      if (digits.length === 8) {
+        adPickEl.value = formatted;
+        renderResult(true);
+      } else {
+        if (!digits.length) adPickEl.value = '';
+        resArea.innerHTML = '';
       }
     });
-    adTextEl.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); adPickEl.value = adTextEl.value; renderResult(); } });
-    bsTextEl.addEventListener('input', () => {
-      const p = parseYMD(bsTextEl.value);
-      if (p && BS_MONTH_DAYS[p.y]) {
-        bsYEl.value = p.y; bsMEl.value = p.m; populateBsDays(p.d);
-        renderResult();
+
+    adTextEl.addEventListener('keydown', e => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const p = parseYMD(adTextEl.value);
+        if (p) {
+          const iso = `${p.y}-${pad2(p.m)}-${pad2(p.d)}`;
+          adTextEl.value = iso; prevAdVal = iso; adPickEl.value = iso;
+          updateGhostMask(adTextEl, adGhostEl, 'AD');
+        }
+        renderResult(true);
       }
     });
+
+    bsTextEl.addEventListener('input', e => {
+      const formatted = formatTypedDate(bsTextEl, prevBsVal, e.inputType);
+      prevBsVal = formatted;
+      updateGhostMask(bsTextEl, bsGhostEl, 'BS');
+      const digits = formatted.replace(/\D/g, '');
+      if (digits.length === 8) {
+        const p = parseYMD(formatted);
+        if (p && BS_MONTH_DAYS[p.y]) { bsYEl.value = p.y; bsMEl.value = p.m; populateBsDays(p.d); }
+        renderResult(true);
+      } else {
+        resArea.innerHTML = '';
+      }
+    });
+
     bsTextEl.addEventListener('keydown', e => {
       if (e.key === 'Enter') {
         e.preventDefault();
         const p = parseYMD(bsTextEl.value);
-        if (p && BS_MONTH_DAYS[p.y]) { bsYEl.value = p.y; bsMEl.value = p.m; populateBsDays(p.d); }
-        renderResult();
+        if (p) {
+          const iso = `${p.y}-${pad2(p.m)}-${pad2(p.d)}`;
+          bsTextEl.value = iso; prevBsVal = iso;
+          if (BS_MONTH_DAYS[p.y]) { bsYEl.value = p.y; bsMEl.value = p.m; populateBsDays(p.d); }
+          updateGhostMask(bsTextEl, bsGhostEl, 'BS');
+        }
+        renderResult(true);
       }
     });
+
     const syncBsFromDropdowns = () => {
-      bsTextEl.value = `${bsYEl.value}-${pad2(bsMEl.value)}-${pad2(bsDEl.value)}`;
-      renderResult();
+      const iso = `${bsYEl.value}-${pad2(bsMEl.value)}-${pad2(bsDEl.value)}`;
+      bsTextEl.value = iso;
+      prevBsVal = iso;
+      updateGhostMask(bsTextEl, bsGhostEl, 'BS');
+      renderResult(true);
     };
     bsYEl.addEventListener('change', () => { populateBsDays(parseInt(bsDEl.value, 10) || 1); syncBsFromDropdowns(); });
     bsMEl.addEventListener('change', () => { populateBsDays(parseInt(bsDEl.value, 10) || 1); syncBsFromDropdowns(); });
     bsDEl.addEventListener('change', syncBsFromDropdowns);
-    diffAEl.addEventListener('change', renderResult);
-    diffBEl.addEventListener('change', renderResult);
+    diffAEl.addEventListener('change', () => renderResult(true));
+    diffBEl.addEventListener('change', () => renderResult(true));
 
-    root.querySelector('#dc-today-ad').addEventListener('click', () => { adTextEl.value = todayAdStr; adPickEl.value = todayAdStr; renderResult(); });
-    root.querySelector('#dc-today-bs').addEventListener('click', () => {
-      bsYEl.value = todayBs.year; bsMEl.value = todayBs.month; populateBsDays(todayBs.day); syncBsFromDropdowns();
+    root.querySelector('#dc-today-ad').addEventListener('click', () => {
+      adTextEl.value = todayAdStr;
+      prevAdVal = todayAdStr;
+      adPickEl.value = todayAdStr;
+      updateGhostMask(adTextEl, adGhostEl, 'AD');
+      renderResult(true);
     });
-    root.querySelector('#dc-convert-btn').addEventListener('click', renderResult);
+    root.querySelector('#dc-today-bs').addEventListener('click', () => {
+      bsYEl.value = todayBs.year; bsMEl.value = todayBs.month; populateBsDays(todayBs.day);
+      syncBsFromDropdowns();
+    });
+    root.querySelector('#dc-convert-btn').addEventListener('click', () => renderResult(true));
 
-    renderResult();
+    updateGhostMask(adTextEl, adGhostEl, 'AD');
+    updateGhostMask(bsTextEl, bsGhostEl, 'BS');
+    renderSyncedCalendars(todayAd, todayBs);
   }
 
   /* ========================================================================
