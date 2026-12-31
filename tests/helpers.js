@@ -55,11 +55,15 @@ async function openSite() {
   const browser = await chromium.launch();
   const context = await browser.newContext();
   await context.route(url => !url.href.startsWith(base) && /^https?:/.test(url.href), route => {
-    const local = CDN_FILES[path.posix.basename(new URL(route.request().url()).pathname)];
+    const url = new URL(route.request().url());
+    // jsDelivr paths name the npm package, so newer libraries need no entry in the table
+    const npm = url.hostname === 'cdn.jsdelivr.net' && url.pathname.match(/^\/npm\/((?:@[^/]+\/)?[^@/]+)(?:@[^/]+)?\/(.+)$/);
+    const direct = npm && fs.existsSync(path.join(MODULES, npm[1], npm[2])) && `${npm[1]}/${npm[2]}`;
+    const local = direct || CDN_FILES[path.posix.basename(url.pathname)];
     if (!local) return route.abort();
     return route.fulfill({
       path: path.join(MODULES, local),
-      contentType: 'text/javascript',
+      contentType: local.endsWith('.wasm') ? 'application/wasm' : /\.m?js$/.test(local) ? 'text/javascript' : 'application/octet-stream',
       headers: { 'access-control-allow-origin': '*' }
     });
   });

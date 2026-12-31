@@ -382,7 +382,7 @@
     if (!mount) return;
     mount.innerHTML = '';
 
-    const registry = { ...(FCPro.pdfTools || {}), ...(FCPro.convertTools || {}), ...(FCPro.utilityTools || {}) };
+    const registry = { ...(FCPro.pdfTools || {}), ...(FCPro.convertTools || {}), ...(FCPro.utilityTools || {}), ...(FCPro.extraTools || {}) };
     const mounter = registry[toolId];
     if (mounter) {
       const cleanup = mounter(mount, {

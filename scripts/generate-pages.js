@@ -33,7 +33,9 @@ const CDN = {
   docx:     'https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js',
   chartJs:  'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js',
   jsPdf:    'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',
-  autoTbl:  'https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.25/jspdf.plugin.autotable.min.js'
+  autoTbl:  'https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.25/jspdf.plugin.autotable.min.js',
+  zxing:    'https://cdn.jsdelivr.net/npm/zxing-wasm@3.1.9/dist/iife/reader/index.js',
+  tess:     'https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js'
 };
 
 const CONVERT_TOOL_IDS = new Set([
@@ -55,6 +57,21 @@ function getToolScripts(toolId, base) {
   } else if (toolId === 'financial-calc') {
     cdns.push(CDN.chartJs, CDN.jsPdf, CDN.autoTbl);
     locals.push('js/tools-utilities.js', 'js/app.js');
+  } else if (toolId === 'nepali-unicode') {
+    cdns.push(CDN.jszip, CDN.docx);
+    locals.push('js/ui-widgets.js', 'js/data/nepali-words.js', 'js/nepali-text.js', 'js/tools-nepali.js', 'js/app.js');
+  } else if (toolId === 'qr-studio') {
+    cdns.push(CDN.pdfLib, CDN.pdfJs, CDN.jszip, CDN.zxing);
+    locals.push('js/pdf-engine.js', 'js/ui-widgets.js', 'js/vendor/qrcodegen.js', 'js/tools-qr.js', 'js/app.js');
+  } else if (toolId === 'nepal-calculator') {
+    cdns.push(CDN.jsPdf, CDN.autoTbl);
+    locals.push('js/data/nepal-tax.js', 'js/tools-nepal-calc.js', 'js/app.js');
+  } else if (toolId === 'background-remover') {
+    cdns.push(CDN.pdfLib, CDN.pdfJs, CDN.jszip);
+    locals.push('js/pdf-engine.js', 'js/ui-widgets.js', 'js/tools-cutout.js', 'js/app.js');
+  } else if (toolId === 'ocr-text') {
+    cdns.push(CDN.pdfLib, CDN.pdfJs, CDN.jszip, CDN.docx, CDN.tess);
+    locals.push('js/pdf-engine.js', 'js/ui-widgets.js', 'js/tools-ocr.js', 'js/app.js');
   } else if (toolId === 'compare-pdf') {
     cdns.push(CDN.pdfLib, CDN.pdfJs, CDN.jszip);
     locals.push('js/pdf-engine.js', 'js/ui-widgets.js', 'js/tools-compare.js', 'js/app.js');
