@@ -190,6 +190,7 @@
     const renderSuggestions = () => {
       const word = mode === 'roman' ? currentWord() : '';
       const list = word ? T.suggest(word, 5) : [];
+      q('#np-suggest').classList.toggle('hidden', mode !== 'roman');
       const chosen = picks.get(word.toLowerCase()) || list[0];
       q('#np-suggest').innerHTML = list.map(w => `<button type="button" class="qchip np-pick ${w === chosen ? 'active' : ''}" data-word="${escapeHtml(w)}">${escapeHtml(w)}</button>`).join('');
       q('#np-suggest').querySelectorAll('button').forEach(b => b.addEventListener('click', () => {

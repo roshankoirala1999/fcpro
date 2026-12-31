@@ -52,18 +52,25 @@
     return (r ? roundRect(x, y, size, size, r) : `M${x} ${y}h${size}v${size}h${-size}z`) + inner;
   };
 
+  /** A square whose corners are round only where nothing touches them, so joined modules stay solid. */
+  const softModule = (x, y, top, right, bottom, left) => {
+    const r = 0.4, a = top || left ? 0 : r, b = top || right ? 0 : r, c = bottom || right ? 0 : r, e = bottom || left ? 0 : r;
+    return `M${x + a} ${y}H${x + 1 - b}${b ? `a${b} ${b} 0 0 1 ${b} ${b}` : ''}V${y + 1 - c}${c ? `a${c} ${c} 0 0 1 ${-c} ${c}` : ''}H${x + e}${e ? `a${e} ${e} 0 0 1 ${-e} ${-e}` : ''}V${y + a}${a ? `a${a} ${a} 0 0 1 ${a} ${-a}` : ''}z`;
+  };
+
   function qrPath(qr, shape, logo) {
     const n = qr.size;
     const hole = logo ? Math.ceil(n * logo.share) + 1 : 0;
     const from = (n - hole) / 2, to = (n + hole) / 2;
     const inFinder = (x, y) => (x < 7 && (y < 7 || y >= n - 7)) || (x >= n - 7 && y < 7);
+    const dark = (x, y) => x >= 0 && y >= 0 && x < n && y < n && qr.getModule(x, y);
     let d = '';
     for (let y = 0; y < n; y++) {
       for (let x = 0; x < n; x++) {
         if (!qr.getModule(x, y) || inFinder(x, y)) continue;
         if (hole && x + 1 > from && x < to && y + 1 > from && y < to) continue;
         const X = x + QUIET, Y = y + QUIET;
-        d += shape === 'dots' ? roundRect(X + 0.05, Y + 0.05, 0.9, 0.9, 0.45) : shape === 'rounded' ? roundRect(X, Y, 1, 1, 0.3) : `M${X} ${Y}h1v1h-1z`;
+        d += shape === 'dots' ? roundRect(X + 0.05, Y + 0.05, 0.9, 0.9, 0.45) : shape === 'rounded' ? softModule(X, Y, dark(x, y - 1), dark(x + 1, y), dark(x, y + 1), dark(x - 1, y)) : `M${X} ${Y}h1v1h-1z`;
       }
     }
     for (const [x, y] of [[0, 0], [n - 7, 0], [0, n - 7]]) {

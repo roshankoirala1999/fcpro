@@ -2,11 +2,13 @@
 
 A fast, colorful, **100% client-side** PDF editor, universal file converter, and everyday utility suite built by **RK**. Every operation runs directly inside your browser—**your files are never uploaded to any server**.
 
-Works smoothly on **GitHub Pages, Netlify, any web host, or directly on your PC** (even by opening `index.html` locally with an internet connection for CDN engines).
+Works smoothly on **GitHub Pages, Netlify, any web host, or directly on your PC** (even by opening `index.html` locally with an internet connection for CDN engines; Background Remover and Image to Text need a web address).
+
+After the first visit, pages also open **offline**. The two tools that use models download them once, on first use, and keep them.
 
 ---
 
-## Features & All 29 Tools
+## Features & All 34 Tools
 
 ### Organize PDF
 - **Merge PDF** — Combine multiple PDFs and images (JPG, PNG, WEBP, GIF, BMP, SVG) with drag-and-drop sorting, per-file rotation, **Alternate & Mix** duplex scan interleaving (with optional reverse 2nd file), page-size matching, margins, and metadata stripping.
@@ -43,7 +45,10 @@ Works smoothly on **GitHub Pages, Netlify, any web host, or directly on your PC*
 - **PDF to Word (`.docx`)** — **Convert with formats** keeps headings, bold/italic, and tables (including merged cells) editable, and keeps formulas and scanned pages as pictures; **Plain text only** exports just the words. Live preview with **keyword search & yellow highlights**, a word count badge, and a notice when letters in the PDF can't be read.
 - **PDF to Text** — Instant live extracted preview switching smoothly across `TXT`, `MD`, `JSON`, and `CSV` with **live search filter & match counter**, one-click Copy, and **⚙ Settings**.
 
+- **Image to Text** — Reads printed **Nepali and English** from photos, scans, and PDFs (Tesseract, on your device). Photos are cropped to the page, flattened, straightened, and cleaned of shadows first; tap a word to see it in the picture, doubtful words are underlined, and results save as **TXT**, **DOCX**, or a **searchable PDF** that keeps the original picture.
+
 ### Media & Data
+- **Background Remover** — Full-resolution cutouts (MODNet; **HD** with BiRefNet lite on devices with WebGPU) with colors or an image behind, edge softness, and an Erase/Restore brush; **ID Photo** finds the face, levels and crops it, and builds a 4×6 in, 300 DPI sheet for **Passport**, **Auto**, and **2×2 in**, plus **US DV** and **Loksewa** files.
 - **Resize Image** — Crop with 8 handles or fixed ratios (`2×2"`, `35×45 mm`, `4×6"`, `16:9`, `4:5`), rotate, flip, and straighten, then shrink by percentage or to a target size in KB or MB at the best quality that fits. Saves as JPG, PNG, WEBP, AVIF, or BMP.
 - **Image Converter** — Batch convert AVIF, WEBP, PNG, JPG, BMP, and ICO with live CSS thumbnail preview for Rotate, Flip H/V, Color Filters, and **1-click Size Presets** (`Original`, `HD 1920`, `1080×1080`, `Passport 600`, `64×64`) inside **⚙ Settings**.
 - **Image Compressor** — **Multi-image batch compression** with clickable thumbnail strip feeding the live **Before/After split comparison slider**, Quality + **Target KB quick chips** (`Auto`, `50 KB`, `100 KB`, `200 KB`, `500 KB`), batch ZIP export, and Format/Max Width inside **⚙ Settings**.
@@ -54,6 +59,9 @@ Works smoothly on **GitHub Pages, Netlify, any web host, or directly on your PC*
 ### Utilities
 - **Date Converter (AD ↔ BS + Duration)** — Instant live conversion across Bikram Sambat (`1980–2090 BS`) ↔ Gregorian (`1923–2034 AD`) with numeric-keypad auto-hyphen input (`0000-00-00 AD/BS`), English & Nepali script, weekday, **Days Passed / Remaining**, **Next Birthday countdown**, a **Duration** tab, and **synced interactive AD & BS Month Calendars**.
 - **Financial Calculator (EMI, SIP & RD)** — Dual-mode NPR calculator: **EMI Calculator** with 4-way target solver (`EMI`, `Principal`, `Rate %`, `Tenure`), interactive sliders, min-EMI validation, and **Breakdown PDF export** (Standard or Custom); plus **SIP / RD Calculator** with deposit frequency, compounding selector, live Chart.js doughnut chart, and Principal/Interest bar.
+- **Nepali Unicode** — **Preeti ⇄ Unicode** and **Romanized → Nepali** as you type, with suggestions, English words kept, and Word files converted in place.
+- **QR Studio** — Codes for links, Wi-Fi, contacts, WhatsApp, and more with colors, dot styles, and a logo, read back before saving as PNG, SVG, or PDF; plus a camera and image scanner.
+- **Nepal Calculator** — **Salary tax** for FY 2083/84 (both ways: from salary or from take-home pay), **VAT 13%**, and exact **land** conversion between Ropani, Bigha, ft², and m².
 
 ---
 
@@ -69,24 +77,26 @@ Works smoothly on **GitHub Pages, Netlify, any web host, or directly on your PC*
 
 ## Project Structure
 
-Each of the 29 tools has its own dedicated HTML page at `/<tool-id>/index.html` (e.g., `/write-pdf/`, `/compare-pdf/`, `/date-converter/`, `/financial-calc/`, `/watermark-pdf/`, `/crop-resize-pdf/`) for clean custom URLs, native browser Back/Forward navigation, and fast per-tool script loading. Run `node scripts/generate-pages.js` after editing `js/catalog.js` to regenerate all pages.
+Each of the 34 tools has its own dedicated HTML page at `/<tool-id>/index.html` (e.g., `/write-pdf/`, `/compare-pdf/`, `/date-converter/`, `/financial-calc/`, `/watermark-pdf/`, `/crop-resize-pdf/`) for clean custom URLs, native browser Back/Forward navigation, and fast per-tool script loading. Run `node scripts/generate-pages.js` after editing `js/catalog.js` to regenerate all pages.
 
 ```text
 fcpro/
 ├── index.html                   # Fast multi-page home shell (Settings menu & Developer modal)
-├── <tool-id>/index.html         # 29 dedicated tool pages (/write-pdf/, /compare-pdf/, /date-converter/, ...)
+├── <tool-id>/index.html         # 34 dedicated tool pages (/write-pdf/, /compare-pdf/, /date-converter/, ...)
 ├── scripts/
+│   ├── build-nepali-data.js     # Rebuilds js/data/nepali-words.js from word lists
+│   ├── sw-template.js           # Source of sw.js (offline support)
 │   ├── generate-manual.js       # Generates the PDF User Manual
 │   ├── manual-content.js        # Text of the PDF User Manual
-│   └── generate-pages.js        # Generates index.html + all 29 dedicated tool HTML pages
+│   └── generate-pages.js        # Generates index.html + all 34 dedicated tool HTML pages
 ├── assets/
-│   └── Toolkit-Pro-Guide.pdf    # Comprehensive PDF User Manual (all 29 tools)
+│   └── Toolkit-Pro-Guide.pdf    # Comprehensive PDF User Manual (all 34 tools)
 ├── css/
 │   ├── tokens.css               # Vibrant HSL category color tokens & dark theme
 │   └── styles.css               # Responsive layout, @view-transition, layers, writer, compare & calculators
 ├── js/
 │   ├── utils.js                 # Escaping, page ranges, downloads, ZIP, drop zones
-│   ├── catalog.js               # Single source of truth for all 29 tools & SVG icons
+│   ├── catalog.js               # Single source of truth for all 34 tools & SVG icons
 │   ├── pdf-engine.js            # Core pdf-lib & PDF.js algorithms (multi-layer watermark, surgical compress)
 │   ├── converters.js            # Image/ICO/BMP, Target-KB, DOCX/XLSX/MD/Data/ZIP
 │   ├── visual-editor.js         # Interactive layered canvas PDF editor & signature pad
@@ -96,7 +106,18 @@ fcpro/
 │   ├── tools-writer.js          # Write PDF word-processor studio (templates, tables, vector PDF export)
 │   ├── tools-convert.js         # Document, Image, Data & Archive workspaces
 │   ├── tools-utilities.js       # Nepali Date Converter (AD ↔ BS) & Financial Calculator (EMI/SIP/RD)
+│   ├── nepali-text.js           # Preeti, Unicode & Romanized conversion
+│   ├── tools-nepali.js          # Nepali Unicode
+│   ├── tools-qr.js              # QR Studio
+│   ├── tools-nepal-calc.js      # Nepal Calculator (rates in data/nepal-tax.js)
+│   ├── tools-cutout.js          # Background Remover & ID Photo
+│   ├── tools-ocr.js             # Image to Text
+│   ├── data/                    # Nepali word list, tax rates
+│   ├── vendor/                  # QR code generator (Nayuki, MIT)
+│   ├── workers/                 # Background work: cutouts, page cleaning
 │   └── app.js                   # Multi-page URL helpers, IndexedDB file handoff, search & Settings
+├── models/                      # MODNet & face landmark models (Apache-2.0)
+├── sw.js                        # Offline support (generated)
 ├── tests/                       # Automated checks (not needed to run the site)
 └── README.md
 ```
@@ -108,7 +129,15 @@ The site needs no build step. Node.js 20+ is only needed to regenerate files or 
 ```bash
 npm ci
 npx playwright install chromium
-npm test            # date tables, calculator, every page, and PDF to Word
+npm test            # dates, tax, Nepali text, QR codes, every page, PDF to Word, cutouts, OCR
 npm run pages       # after editing js/catalog.js
 npm run manual      # after editing scripts/manual-content.js
 ```
+
+## Yearly update
+
+Tax rates live in `js/data/nepal-tax.js`. Update them after each budget (mid-July) and check the test values in `tests/unit.test.js`.
+
+## Credits
+
+[MODNet](https://github.com/ZHKKKe/MODNet) (Apache-2.0), [MediaPipe](https://github.com/google-ai-edge/mediapipe) (Apache-2.0), [BiRefNet](https://github.com/ZhengPeng7/BiRefNet) (MIT), [Tesseract](https://github.com/tesseract-ocr/tesseract) and its word lists (Apache-2.0), [tesseract.js](https://github.com/naptha/tesseract.js) (Apache-2.0), [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT), [ZXing-C++](https://github.com/zxing-cpp/zxing-cpp) (Apache-2.0), [QR Code generator](https://www.nayuki.io/page/qr-code-generator-library) (MIT).

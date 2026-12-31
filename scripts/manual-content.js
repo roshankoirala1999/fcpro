@@ -149,6 +149,31 @@ module.exports = {
       name: 'Financial Calculator (EMI, SIP & RD)',
       working: 'Dual-mode NPR calculator. EMI mode solves for EMI, Principal, Rate %, or Tenure with interactive sliders, minimum-EMI validation, and Download Breakdown PDF (Standard or Custom). SIP/RD mode projects maturity and interest with a live doughnut chart and Principal/Interest bar.',
       uses: 'Plan home, auto, or personal loans; reverse-calculate interest rates from bank quotes; project SIP/RD savings maturity; and print itemized schedules as PDF.'
+    },
+    'ocr-text': {
+      name: 'Image to Text',
+      working: 'Reads printed Nepali and English from photos, scans, and PDFs on your device. Photos are cropped to the page, flattened, straightened, and freed of shadows first. Tap a word to see it in the picture; words underlined in amber need a second look. Fix the text in place, then Copy or save as TXT, DOCX, or a searchable PDF that keeps the original picture. PDF pages that already contain text are not read again.',
+      uses: 'Type up old letters and notices without retyping, make scanned office files searchable, or copy text from a photo of a book page. Handwriting is not supported.'
+    },
+    'background-remover': {
+      name: 'Background Remover & ID Photo',
+      working: 'Cutout removes the background at full resolution, with Transparent, White, Blue, Custom, or Image backgrounds, edge softness, and an Erase/Restore brush. ID Photo finds the face, levels and crops it, and lays out a 4 x 6 inch sheet at 300 DPI: Passport 35 x 45 mm (8 copies), Auto 25 x 30 mm (15), and 2 x 2 in (6), plus US DV and Loksewa files for online forms. HD appears in Settings on devices with a supported graphics chip.',
+      uses: 'Make passport and visa photo sheets at home and print them at any 4 x 6 photo shop, or cut out people and products. Print at actual size (100%). US DV photos are only cropped and resized, because edited backgrounds are not allowed.'
+    },
+    'nepali-unicode': {
+      name: 'Nepali Unicode',
+      working: 'Converts Preeti to Unicode, Unicode to Preeti, and Romanized typing (mero naam) to Nepali as you type, with word suggestions. Keep English leaves English words alone. Opens TXT and Word files; in Word files only text set in a Preeti-type font is changed and the layout stays.',
+      uses: 'Move old Preeti documents to the web or phones, prepare text for offices that still ask for Preeti, or type Nepali on an English keyboard.'
+    },
+    'qr-studio': {
+      name: 'QR Studio',
+      working: 'Create codes for links, text, Wi-Fi, contacts, WhatsApp, email, and phone, with colors, dot styles, and a logo. Every code is read back at three sizes before it is saved as PNG, SVG, or PDF. Scan reads codes with the camera or from an image.',
+      uses: 'Print Wi-Fi and menu codes, share a contact card, or read a code from a screenshot.'
+    },
+    'nepal-calculator': {
+      name: 'Nepal Calculator',
+      working: 'Salary Tax shows yearly and monthly tax, each slab, and take-home pay for fiscal year 2083/84 with SSF, PF, CIT, insurance, and remote area relief, and can start from take-home pay. VAT adds or removes 13%. Land converts between Ropani-Aana-Paisa-Dam, Bigha-Kattha-Dhur, square feet, and square meters without rounding loss.',
+      uses: 'Check a salary slip, price goods with VAT, or compare land in the hills and the Terai. Tax results are estimates; confirm with the Inland Revenue Department before filing.'
     }
   },
   quickStart: [

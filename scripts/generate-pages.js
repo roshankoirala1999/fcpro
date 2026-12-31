@@ -48,6 +48,8 @@ function escapeAttr(str) {
   return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+const usedScripts = new Set();
+
 function getToolScripts(toolId, base) {
   const cdns = [];
   const locals = ['js/utils.js', 'js/catalog.js'];
@@ -92,6 +94,7 @@ function getToolScripts(toolId, base) {
     locals.push('js/pdf-engine.js', 'js/visual-editor.js', 'js/ui-widgets.js', 'js/tools-pdf.js', 'js/app.js');
   }
 
+  locals.forEach(src => usedScripts.add(src));
   return [
     ...cdns.map(src => `  <script src="${src}" defer></script>`),
     ...(cdns.length ? [''] : []),
@@ -451,6 +454,17 @@ for (const tool of TOOLS) {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'index.html'), buildToolHtml(tool), 'utf8');
 }
+
+// Offline support: the service worker keeps these files, so every tool opens without internet
+const workers = fs.readdirSync(path.join(ROOT, 'js/workers')).filter(f => f.endsWith('.js')).sort().map(f => `js/workers/${f}`);
+const ownFiles = ['./', 'css/tokens.css', 'css/styles.css', ...[...usedScripts].sort(), ...workers, ...TOOLS.map(t => `${t.id}/`)];
+const libraries = [...Object.values(CDN), 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'];
+const swSource = fs.readFileSync(path.join(__dirname, 'sw-template.js'), 'utf8');
+const version = require('crypto').createHash('sha256').update(swSource + ownFiles + libraries).digest('hex').slice(0, 10);
+fs.writeFileSync(path.join(ROOT, 'sw.js'), swSource
+  .replace('__VERSION__', version)
+  .replace('__OWN__', JSON.stringify(ownFiles, null, 2))
+  .replace('__LIBRARIES__', JSON.stringify(libraries, null, 2)), 'utf8');
 
 console.log(`Generated index.html + ${TOOLS.length} dedicated tool pages:`);
 console.log(TOOLS.map(t => `  /${t.id}/index.html`).join('\n'));

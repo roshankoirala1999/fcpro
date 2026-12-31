@@ -5,7 +5,7 @@
   "scripts": {
     "pages": "node scripts/generate-pages.js",
     "manual": "node scripts/generate-manual.js",
-    "test": "node --test tests/unit.test.js tests/browser.test.js"
+    "test": "node --test tests/unit.test.js tests/browser.test.js tests/apps.test.js"
   },
   "devDependencies": {
     "@fontsource/noto-sans-devanagari": "5.3.2",

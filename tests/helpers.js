@@ -50,10 +50,10 @@ function startServer() {
   });
 }
 
-async function openSite() {
+async function openSite({ offline = false } = {}) {
   const { server, base } = await startServer();
   const browser = await chromium.launch();
-  const context = await browser.newContext();
+  const context = await browser.newContext({ serviceWorkers: offline ? 'allow' : 'block', acceptDownloads: true });
   await context.route(url => !url.href.startsWith(base) && /^https?:/.test(url.href), route => {
     const url = new URL(route.request().url());
     // jsDelivr paths name the npm package, so newer libraries need no entry in the table
@@ -80,7 +80,7 @@ async function openSite() {
   }
 
   return {
-    browser, base, open,
+    browser, base, open, context, stopServer: () => { server.close(); server.closeAllConnections(); },
     close: async () => { await browser.close(); server.close(); }
   };
 }

@@ -63,7 +63,7 @@ test('tool pages match the catalog', () => {
   try {
     for (const dir of ['js', 'scripts']) fs.cpSync(path.join(ROOT, dir), path.join(copy, dir), { recursive: true });
     execFileSync(process.execPath, [path.join(copy, 'scripts/generate-pages.js')]);
-    for (const file of ['index.html', ...catalog.TOOLS.map(t => `${t.id}/index.html`)]) {
+    for (const file of ['index.html', 'sw.js', ...catalog.TOOLS.map(t => `${t.id}/index.html`)]) {
       assert.equal(read(file), fs.readFileSync(path.join(copy, file), 'utf8'), `${file} is out of date: run "npm run pages"`);
     }
   } finally {
@@ -80,4 +80,73 @@ test('README and manual name the current number of tools', async () => {
   assert.equal(manual.getAuthor(), 'RK');
   const text = require('../scripts/manual-content.js').tools;
   assert.deepEqual(Object.keys(text).sort(), Array.from(catalog.TOOLS, t => t.id).sort());
+});
+
+/* ---- Newer tools ---------------------------------------------------------- */
+const apps = { window: {}, document: { currentScript: null }, location: { href: 'http://localhost/' }, URL, Intl, console };
+apps.window.location = apps.location;
+vm.createContext(apps);
+for (const file of ['js/utils.js', 'js/data/nepali-words.js', 'js/nepali-text.js', 'js/data/nepal-tax.js', 'js/tools-nepal-calc.js']) vm.runInContext(read(file), apps, { filename: file });
+const { nepaliText, nepalCalc } = apps.window.FCPro;
+
+test('Preeti converts to the right Nepali, including joined letters', () => {
+  const pairs = { 'g]kfn': 'नेपाल', 'sf7df8f}+': 'काठमाडौं', ':jf:Yo': 'स्वास्थ्य', 'ljBfno': 'विद्यालय', 'k|wfgdGqL': 'प्रधानमन्त्री', 'sfof{no': 'कार्यालय', 'lzIff': 'शिक्षा', '@)*#': '२०८३' };
+  for (const [preeti, unicode] of Object.entries(pairs)) assert.equal(nepaliText.preetiToUnicode(preeti, { keepEnglish: false }).normalize('NFC'), unicode.normalize('NFC'), preeti);
+});
+
+test('30,000 Nepali words survive Unicode to Preeti and back', () => {
+  const source = read('js/data/nepali-words.js');
+  const words = [...new Set(source.match(/[\u0900-\u097F]+/g))].filter(w => w.length > 1);
+  assert.ok(words.length > 20000);
+  const back = nepaliText.preetiToUnicode(nepaliText.unicodeToPreeti(words.join('\n')), { keepEnglish: false }).split('\n');
+  const wrong = words.filter((w, i) => w.normalize('NFC') !== back[i].normalize('NFC'));
+  assert.deepEqual(wrong.slice(0, 10), []);
+});
+
+test('Romanized typing gives everyday words', () => {
+  const pairs = { mero: 'मेरो', naam: 'नाम', nepal: 'नेपाल', kathmandu: 'काठमाडौं', dhanyabaad: 'धन्यवाद', ghar: 'घर' };
+  for (const [roman, nepali] of Object.entries(pairs)) assert.ok(nepaliText.suggest(roman, 5).includes(nepali), `${roman}: ${nepaliText.suggest(roman, 5)}`);
+});
+
+test('salary tax for 2083/84 matches sums done by hand', () => {
+  const rupees = n => n * 100, tax = (n, o) => nepalCalc.slabTax(rupees(n), o).tax / 100;
+  assert.equal(tax(0), 0);
+  assert.equal(tax(1000000), 10000);                       // 1%
+  assert.equal(tax(1500000), 10000 + 50000);               // + 10% of 5 lakh
+  assert.equal(tax(2500000), 60000 + 200000);              // + 20% of 10 lakh
+  assert.equal(tax(4000000), 260000 + 405000);             // + 27% of 15 lakh
+  assert.equal(tax(5000000), 665000 + 290000);             // + 29% above 40 lakh
+  assert.equal(tax(1500000, { firstSlabFree: true }), 50000);
+
+  const none = { basic: 0, allowances: 0, bonus: 0, cit: 0, fund: 'none' };
+  const pf = nepalCalc.salaryTax({ ...none, basic: rupees(100000), fund: 'pf' });
+  assert.equal(pf.retirement, rupees(240000));             // 10% + 10% of 12 lakh
+  assert.equal(pf.taxable, rupees(1080000));               // 13.2 lakh less 2.4 lakh
+  assert.equal(pf.tax, rupees(18000));
+  const capped = nepalCalc.salaryTax({ ...none, basic: rupees(500000), fund: 'ssf' });
+  assert.equal(capped.retirement, rupees(500000));
+
+  for (const target of [35000, 80000, 250000]) {
+    const inputs = nepalCalc.grossFor(rupees(target), { ...none, fund: 'ssf' }, 60);
+    assert.ok(Math.abs(nepalCalc.salaryTax(inputs).monthly - rupees(target)) <= 1);
+  }
+});
+
+test('VAT and land', () => {
+  assert.equal(nepalCalc.vat(100000, 13, 'add').total, 113000);
+  assert.equal(nepalCalc.vat(113000, 13, 'remove').net, 100000);
+  const area = nepalCalc.toArea('hill', [1, 0, 0, 0]);
+  assert.equal(area / 64, 5476);
+  assert.equal(nepalCalc.toArea('terai', [1, 0, 0]) / 64, 72900);
+  for (const parts of [[1, 2, 3, 1], [13, 15, 3, 3], [0, 0, 1, 2]]) {
+    const start = nepalCalc.toArea('hill', parts);
+    const back = nepalCalc.toArea('terai', nepalCalc.fromArea('terai', start, 6));
+    assert.deepEqual([...nepalCalc.fromArea('hill', back, 2)], parts);
+  }
+});
+
+test('offline list names files that exist', () => {
+  const sw = read('sw.js'), own = JSON.parse(sw.match(/const OWN = (\[[\s\S]*?\]);/)[1]);
+  assert.ok(own.length > 40);
+  for (const file of own) assert.ok(fs.existsSync(path.join(ROOT, file)), file);
 });
