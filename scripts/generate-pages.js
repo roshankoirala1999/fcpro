@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Toolkit Pro — Multi-Page Clean URL Static Generator
- * Generates root index.html + 26 dedicated <tool-id>/index.html pages
+ * Generates root index.html + one dedicated <tool-id>/index.html page per catalog tool
  * so every tool has its own custom URL (e.g. /date-converter/, /watermark-pdf/)
  * and browser Back/Forward works natively across Netlify, GitHub Pages, and local servers.
  */

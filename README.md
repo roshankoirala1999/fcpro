@@ -6,7 +6,7 @@ Works smoothly on **GitHub Pages, Netlify, any web host, or directly on your PC*
 
 ---
 
-## Features & All 28 Tools
+## Features & All 29 Tools
 
 ### Organize PDF
 - **Merge PDF** — Combine multiple PDFs and images (JPG, PNG, WEBP, GIF, BMP, SVG) with drag-and-drop sorting, per-file rotation, **Alternate & Mix** duplex scan interleaving (with optional reverse 2nd file), page-size matching, margins, and metadata stripping.
@@ -40,10 +40,11 @@ Works smoothly on **GitHub Pages, Netlify, any web host, or directly on your PC*
 
 ### Convert from PDF
 - **PDF to Images** — Live multi-page PDF stage with live output pixel readout (`W × H px · FMT`) across PNG, JPG, WEBP and 72–300 DPI pills, plus **Merge all into 1 long image** vertical stitch inside **⚙ Settings**.
-- **PDF to Word (`.docx`)** — Instant live extracted document preview with **live keyword search & yellow highlights**, word count badge, `.docx` export, and **⚙ Settings**.
+- **PDF to Word (`.docx`)** — **Convert with formats** keeps headings, bold/italic, and tables (including merged cells) editable, and keeps formulas and scanned pages as pictures; **Plain text only** exports just the words. Live preview with **keyword search & yellow highlights**, a word count badge, and a notice when letters in the PDF can't be read.
 - **PDF to Text** — Instant live extracted preview switching smoothly across `TXT`, `MD`, `JSON`, and `CSV` with **live search filter & match counter**, one-click Copy, and **⚙ Settings**.
 
 ### Media & Data
+- **Resize Image** — Crop with 8 handles or fixed ratios (`2×2"`, `35×45 mm`, `4×6"`, `16:9`, `4:5`), rotate, flip, and straighten, then shrink by percentage or to a target size in KB or MB at the best quality that fits. Saves as JPG, PNG, WEBP, AVIF, or BMP.
 - **Image Converter** — Batch convert AVIF, WEBP, PNG, JPG, BMP, and ICO with live CSS thumbnail preview for Rotate, Flip H/V, Color Filters, and **1-click Size Presets** (`Original`, `HD 1920`, `1080×1080`, `Passport 600`, `64×64`) inside **⚙ Settings**.
 - **Image Compressor** — **Multi-image batch compression** with clickable thumbnail strip feeding the live **Before/After split comparison slider**, Quality + **Target KB quick chips** (`Auto`, `50 KB`, `100 KB`, `200 KB`, `500 KB`), batch ZIP export, and Format/Max Width inside **⚙ Settings**.
 - **Data Converter** — Live **inline-editable Table** (`contenteditable` cells) & **Output** preview tabs with **Sample** data loader and one-click Copy across CSV, TSV, JSON, XLSX, HTML, Markdown Table, **`SQL` (`INSERT`)**, and **`XML`**.
@@ -59,6 +60,7 @@ Works smoothly on **GitHub Pages, Netlify, any web host, or directly on your PC*
 ## Settings, Download Center & Ergonomics
 - **Settings Menu (Top-Right)** — Unified gear menu housing **Day / Night Mode**, **User Manual (PDF)** download, **Animations** toggle, **Privacy Policy & Disclaimer**, **Suggestion** (sends your message directly to WhatsApp), and the **Developer** card (`RK` · WhatsApp).
 - **Live Rename & Batch ZIP** — Customize output prefix/suffix/filename dynamically or download multi-file batches as a ZIP.
+- **Start New** — Every tool page has a Start New button that clears the current work.
 - **Built-in Preview Modal** — Inspect multi-page PDFs, images, and text before saving.
 - **Workflow Chaining** — Send any finished PDF/image straight into another tool (Compress, Split, Edit, Sign, Watermark, Crop, Rotate, Page Numbers, To Images, To Text) without re-uploading.
 - **Quick Drop & Search** — Drop any file on the homepage to jump directly to the matching tool, or press `Ctrl+K` / `/` to search tools instantly.
@@ -67,22 +69,24 @@ Works smoothly on **GitHub Pages, Netlify, any web host, or directly on your PC*
 
 ## Project Structure
 
-Each of the 28 tools has its own dedicated HTML page at `/<tool-id>/index.html` (e.g., `/write-pdf/`, `/compare-pdf/`, `/date-converter/`, `/financial-calc/`, `/watermark-pdf/`, `/crop-resize-pdf/`) for clean custom URLs, native browser Back/Forward navigation, and fast per-tool script loading. Run `node scripts/generate-pages.js` after editing `js/catalog.js` to regenerate all pages.
+Each of the 29 tools has its own dedicated HTML page at `/<tool-id>/index.html` (e.g., `/write-pdf/`, `/compare-pdf/`, `/date-converter/`, `/financial-calc/`, `/watermark-pdf/`, `/crop-resize-pdf/`) for clean custom URLs, native browser Back/Forward navigation, and fast per-tool script loading. Run `node scripts/generate-pages.js` after editing `js/catalog.js` to regenerate all pages.
 
 ```text
 fcpro/
 ├── index.html                   # Fast multi-page home shell (Settings menu & Developer modal)
-├── <tool-id>/index.html         # 28 dedicated tool pages (/write-pdf/, /compare-pdf/, /date-converter/, ...)
+├── <tool-id>/index.html         # 29 dedicated tool pages (/write-pdf/, /compare-pdf/, /date-converter/, ...)
 ├── scripts/
-│   └── generate-pages.js        # Generates index.html + all 28 dedicated tool HTML pages
+│   ├── generate-manual.js       # Generates the PDF User Manual
+│   ├── manual-content.js        # Text of the PDF User Manual
+│   └── generate-pages.js        # Generates index.html + all 29 dedicated tool HTML pages
 ├── assets/
-│   └── Toolkit-Pro-Guide.pdf    # Comprehensive PDF User Manual (all 28 tools)
+│   └── Toolkit-Pro-Guide.pdf    # Comprehensive PDF User Manual (all 29 tools)
 ├── css/
 │   ├── tokens.css               # Vibrant HSL category color tokens & dark theme
 │   └── styles.css               # Responsive layout, @view-transition, layers, writer, compare & calculators
 ├── js/
 │   ├── utils.js                 # Escaping, page ranges, downloads, ZIP, drop zones
-│   ├── catalog.js               # Single source of truth for all 28 tools & SVG icons
+│   ├── catalog.js               # Single source of truth for all 29 tools & SVG icons
 │   ├── pdf-engine.js            # Core pdf-lib & PDF.js algorithms (multi-layer watermark, surgical compress)
 │   ├── converters.js            # Image/ICO/BMP, Target-KB, DOCX/XLSX/MD/Data/ZIP
 │   ├── visual-editor.js         # Interactive layered canvas PDF editor & signature pad
@@ -93,5 +97,18 @@ fcpro/
 │   ├── tools-convert.js         # Document, Image, Data & Archive workspaces
 │   ├── tools-utilities.js       # Nepali Date Converter (AD ↔ BS) & Financial Calculator (EMI/SIP/RD)
 │   └── app.js                   # Multi-page URL helpers, IndexedDB file handoff, search & Settings
+├── tests/                       # Automated checks (not needed to run the site)
 └── README.md
+```
+
+## Development
+
+The site needs no build step. Node.js 20+ is only needed to regenerate files or run the checks:
+
+```bash
+npm ci
+npx playwright install chromium
+npm test            # date tables, calculator, every page, and PDF to Word
+npm run pages       # after editing js/catalog.js
+npm run manual      # after editing scripts/manual-content.js
 ```
