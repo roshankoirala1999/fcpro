@@ -145,25 +145,28 @@
     const groups = [];
     const parts = raw.split(/[,;]+/).map(s => s.trim()).filter(Boolean);
     for (const part of parts) {
-      const rangeMatch = part.match(/^(\d+)\s*-\s*(\d+|last)$/);
-      if (rangeMatch) {
-        let start = Math.max(1, Math.min(totalPages, parseInt(rangeMatch[1], 10)));
-        let end = rangeMatch[2] === 'last'
-          ? totalPages
-          : Math.max(1, Math.min(totalPages, parseInt(rangeMatch[2], 10)));
-        const g = [];
-        if (start <= end) {
-          for (let p = start; p <= end; p++) g.push(p - 1);
-        } else {
-          for (let p = start; p >= end; p--) g.push(p - 1);
+      const subTokens = part.split(/\s*\+\s*/).map(s => s.trim()).filter(Boolean);
+      const g = [];
+      for (const tok of subTokens) {
+        const rangeMatch = tok.match(/^(\d+)\s*-\s*(\d+|last)$/);
+        if (rangeMatch) {
+          let start = Math.max(1, Math.min(totalPages, parseInt(rangeMatch[1], 10)));
+          let end = rangeMatch[2] === 'last'
+            ? totalPages
+            : Math.max(1, Math.min(totalPages, parseInt(rangeMatch[2], 10)));
+          if (start <= end) {
+            for (let p = start; p <= end; p++) g.push(p - 1);
+          } else {
+            for (let p = start; p >= end; p--) g.push(p - 1);
+          }
+        } else if (/^\d+$/.test(tok)) {
+          const p = parseInt(tok, 10);
+          if (p >= 1 && p <= totalPages) g.push(p - 1);
+        } else if (tok === 'last') {
+          g.push(totalPages - 1);
         }
-        if (g.length) groups.push(g);
-      } else if (/^\d+$/.test(part)) {
-        const p = parseInt(part, 10);
-        if (p >= 1 && p <= totalPages) groups.push([p - 1]);
-      } else if (part === 'last') {
-        groups.push([totalPages - 1]);
       }
+      if (g.length) groups.push(g);
     }
 
     if (keepGroups) return groups;

@@ -698,16 +698,21 @@
 
   async function splitPdf(file, options = {}, onProgress) {
     const { PDFDocument } = getPdfLib();
-    const { mode = 'ranges', ranges = '1', everyN = 1, selectedIndices = [], halfDirection = 'vertical' } = options;
+    const { mode = 'ranges', ranges = '1', everyN = 1, selectedIndices = [], halfDirection = 'vertical', pageOrder = null } = options;
     const srcDoc = await PDFDocument.load(new Uint8Array(await file.arrayBuffer()), { ignoreEncryption: true });
     const totalPages = srcDoc.getPageCount();
+    const ordered = Array.isArray(pageOrder) && pageOrder.length
+      ? pageOrder.filter(i => i >= 0 && i < totalPages)
+      : Array.from({ length: totalPages }, (_, i) => i);
+    const isReordered = ordered.length !== totalPages || ordered.some((p, i) => p !== i);
 
     // Sejda-inspired Split in Half (splits 2-page scanned spreads vertically or horizontally losslessly)
     if (mode === 'half') {
       const outDoc = await PDFDocument.create();
-      for (let i = 0; i < totalPages; i++) {
-        if (onProgress) onProgress(i + 1, totalPages, `Splitting spread ${i + 1}/${totalPages}…`);
-        if (i % 4 === 0) await yieldToUI();
+      for (let k = 0; k < ordered.length; k++) {
+        const i = ordered[k];
+        if (onProgress) onProgress(k + 1, ordered.length, `Splitting spread ${k + 1}/${ordered.length}…`);
+        if (k % 4 === 0) await yieldToUI();
         const [p1, p2] = await outDoc.copyPages(srcDoc, [i, i]);
         const b = p1.getMediaBox();
         if (halfDirection === 'horizontal') {
@@ -727,18 +732,29 @@
         outDoc.addPage(p2);
       }
       const bytes = await outDoc.save({ useObjectStreams: true });
-      return [{ label: `split_halves_${totalPages * 2}p`, pageCount: totalPages * 2, blob: new Blob([bytes], { type: 'application/pdf' }) }];
+      return [{ label: `split_halves_${ordered.length * 2}p`, pageCount: ordered.length * 2, blob: new Blob([bytes], { type: 'application/pdf' }) }];
     }
+
+    const formatGroupLabel = (indices, partIdx) => {
+      if (indices.length === 1) return `page_${indices[0] + 1}`;
+      const isContiguousAsc = indices.every((p, idx) => idx === 0 || p === indices[idx - 1] + 1);
+      if (isContiguousAsc) return `part_${partIdx + 1}_p${indices[0] + 1}-${indices[indices.length - 1] + 1}`;
+      const tag = indices.slice(0, 4).map(p => p + 1).join('_') + (indices.length > 4 ? '_etc' : '');
+      return `part_${partIdx + 1}_p${tag}`;
+    };
 
     let groups = [];
     if (mode === 'all') {
-      groups = Array.from({ length: totalPages }, (_, i) => ({ label: `page_${i + 1}`, indices: [i] }));
+      const pad = String(ordered.length).length < 2 ? 2 : String(ordered.length).length;
+      groups = ordered.map((pageIdx, slotIdx) => ({
+        label: isReordered ? `${String(slotIdx + 1).padStart(pad, '0')}_page_${pageIdx + 1}` : `page_${pageIdx + 1}`,
+        indices: [pageIdx]
+      }));
     } else if (mode === 'every') {
       const n = Math.max(1, parseInt(everyN, 10) || 1);
-      for (let i = 0; i < totalPages; i += n) {
-        const end = Math.min(totalPages, i + n);
-        const indices = Array.from({ length: end - i }, (_, k) => i + k);
-        groups.push({ label: indices.length === 1 ? `page_${i + 1}` : `pages_${i + 1}-${end}`, indices });
+      for (let i = 0; i < ordered.length; i += n) {
+        const indices = ordered.slice(i, i + n);
+        groups.push({ label: formatGroupLabel(indices, groups.length), indices });
       }
     } else if (mode === 'extract') {
       const clean = selectedIndices.filter(i => i >= 0 && i < totalPages);
@@ -748,7 +764,7 @@
       const parsed = parsePageRanges(ranges, totalPages, { keepGroups: true });
       if (!parsed.length) throw new Error('Enter a valid range (e.g. 1-3, 5).');
       groups = parsed.map((g, idx) => ({
-        label: g.length === 1 ? `page_${g[0] + 1}` : `part_${idx + 1}_p${g[0] + 1}-${g[g.length - 1] + 1}`,
+        label: formatGroupLabel(g, idx),
         indices: g
       }));
     }

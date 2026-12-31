@@ -128,14 +128,37 @@
   function mountMergeOrImagesToPdf(root, { isImagesMode = false, initialFiles = [], onChainTool }) {
     const { main, panel, progress, results } = makeTwoCol(root);
     let items = [];
+    let uploadSeq = 0;
     let sortable = null;
+
+    const syncCardBadges = (orderedEls, cloneInfo = null) => {
+      const idToItem = new Map(items.map(it => [it.id, it]));
+      orderedEls.forEach((el, idx) => {
+        const it = idToItem.get(el.dataset.id);
+        const orig = it ? it.origOrder : (idx + 1);
+        const pos = idx + 1;
+        const moved = pos !== orig;
+        const applyTo = (cardEl) => {
+          const badge = cardEl.querySelector('.file-card-order');
+          if (badge) {
+            badge.textContent = String(orig);
+            badge.classList.toggle('is-moved', moved);
+            badge.title = moved ? `Doc #${orig} (now at position ${pos})` : `Doc #${orig}`;
+          }
+        };
+        applyTo(el);
+        if (cloneInfo?.clone && cloneInfo.draggingEl === el) {
+          applyTo(cloneInfo.clone);
+        }
+      });
+    };
 
     const addFiles = async (files) => {
       for (const f of files) {
         const t = detectFileType(f);
         if (isImagesMode && !isImageType(t)) { showToast(`Images only: ${f.name}`, 'warning'); continue; }
         if (!isImagesMode && t !== 'pdf' && !isImageType(t)) { showToast(`Unsupported: ${f.name}`, 'warning'); continue; }
-        const entry = { id: crypto.randomUUID(), file: f, type: t, rotation: 0, pageCount: null, thumbDataUrl: null };
+        const entry = { id: crypto.randomUUID(), origOrder: ++uploadSeq, file: f, type: t, rotation: 0, pageCount: null, thumbDataUrl: null };
         items.push(entry);
         if (t === 'pdf') {
           pdf.loadPdfJsDoc(f).then(async doc => {
@@ -143,7 +166,16 @@
             const { canvas } = await pdf.renderPdfPageToCanvas(doc, 1, { scale: 0.4 });
             entry.thumbDataUrl = canvas.toDataURL('image/jpeg', 0.72);
             await doc.destroy?.();
-            renderItems();
+            // Update card in place so any active drag isn't interrupted
+            const card = main.querySelector(`#merge-grid .file-card[data-id="${entry.id}"]`);
+            if (card) {
+              const thumb = card.querySelector('.file-card-thumb');
+              if (thumb) thumb.innerHTML = `<img src="${entry.thumbDataUrl}" alt="${escapeHtml(entry.file.name)}" draggable="false" style="transform:rotate(${entry.rotation}deg);">`;
+              const meta = card.querySelector('.file-card-meta');
+              if (meta) meta.textContent = `${formatBytes(entry.file.size)} · ${entry.pageCount}p`;
+              const tp = main.querySelector('#m-total-pages');
+              if (tp) tp.textContent = `${items.reduce((s, it) => s + (it.pageCount || 1), 0)}p`;
+            }
           }).catch(() => {});
         } else {
           entry.thumbUrl = trackUrl(f);
@@ -154,7 +186,11 @@
     };
 
     const renderItems = () => {
+      sortable?.destroy?.();
+      sortable = null;
+
       if (!items.length) {
+        uploadSeq = 0;
         ui.renderDropZone(main, {
           title: isImagesMode ? 'Drop images' : 'Drop PDFs or images',
           desc: isImagesMode ? 'JPG · PNG · WEBP · SVG' : 'PDF · JPG · PNG · WEBP',
@@ -170,7 +206,8 @@
         <div class="toolbar-strip">
           <div class="toolbar-group">
             <strong>${items.length} file${items.length > 1 ? 's' : ''}</strong>
-            <span class="fmt-chip">${totalPages}p</span>
+            <span class="fmt-chip" id="m-total-pages">${totalPages}p</span>
+            ${items.length > 1 ? `<span class="sort-hint-pill">⠿ Drag · Hold on mobile</span>` : ''}
           </div>
           <div class="toolbar-group">
             <button type="button" class="btn btn-secondary btn-xs" id="m-sort-az">A–Z</button>
@@ -188,10 +225,11 @@
         card.className = 'file-card';
         card.dataset.id = it.id;
         const thumbSrc = it.thumbDataUrl || it.thumbUrl || '';
+        const moved = (idx + 1) !== it.origOrder;
         card.innerHTML = `
-          <span class="file-card-order">${idx + 1}</span>
+          <span class="file-card-order ${moved ? 'is-moved' : ''}" title="${moved ? `Doc #${it.origOrder} (now at position ${idx + 1})` : `Doc #${it.origOrder}`}">${it.origOrder}</span>
           <div class="file-card-thumb">
-            ${thumbSrc ? `<img src="${thumbSrc}" alt="${escapeHtml(it.file.name)}" style="transform:rotate(${it.rotation}deg);">` : `<div class="spinner dark"></div>`}
+            ${thumbSrc ? `<img src="${thumbSrc}" alt="${escapeHtml(it.file.name)}" draggable="false" style="transform:rotate(${it.rotation}deg);">` : `<div class="spinner dark"></div>`}
           </div>
           <div class="file-card-body">
             <div class="file-card-name" title="${escapeHtml(it.file.name)}">${escapeHtml(it.file.name)}</div>
@@ -203,23 +241,26 @@
             </div>
           </div>
         `;
-        card.querySelector('[data-act="rot"]').addEventListener('click', e => { e.stopPropagation(); it.rotation = (it.rotation + 90) % 360; renderItems(); });
+        card.querySelector('[data-act="rot"]').addEventListener('click', e => {
+          e.stopPropagation();
+          it.rotation = (it.rotation + 90) % 360;
+          const img = card.querySelector('.file-card-thumb img');
+          if (img) img.style.transform = `rotate(${it.rotation}deg)`;
+        });
         card.querySelector('[data-act="prev"]').addEventListener('click', e => { e.stopPropagation(); ui.openPreviewModal(it.file, it.file.name, it.type); });
         card.querySelector('[data-act="del"]').addEventListener('click', e => { e.stopPropagation(); items = items.filter(x => x.id !== it.id); renderItems(); updateButton(); });
         gridEl.appendChild(card);
       });
 
-      if (global.Sortable) {
-        sortable = new global.Sortable(gridEl, {
-          animation: 180,
-          ghostClass: 'sortable-ghost',
-          onEnd: () => {
-            const ids = [...gridEl.children].map(el => el.dataset.id);
-            items.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
-            [...gridEl.children].forEach((el, i) => { const b = el.querySelector('.file-card-order'); if (b) b.textContent = i + 1; });
-          }
-        });
-      }
+      sortable = ui.enableSmoothSort(gridEl, {
+        itemSelector: ':scope > .file-card',
+        getId: el => el.dataset.id,
+        onLiveReorder: (orderedEls, cloneInfo) => syncCardBadges(orderedEls, cloneInfo),
+        onReorder: (orderedIds, orderedEls) => {
+          items.sort((a, b) => orderedIds.indexOf(a.id) - orderedIds.indexOf(b.id));
+          syncCardBadges(orderedEls);
+        }
+      });
 
       ui.renderDropZone(main.querySelector('#merge-add-more'), {
         title: '+ Add files',
@@ -232,7 +273,7 @@
 
       main.querySelector('#m-sort-az').addEventListener('click', () => { items.sort((a, b) => a.file.name.localeCompare(b.file.name, undefined, { numeric: true })); renderItems(); });
       main.querySelector('#m-reverse').addEventListener('click', () => { items.reverse(); renderItems(); });
-      main.querySelector('#m-clear').addEventListener('click', () => { items = []; results.innerHTML = ''; renderItems(); updateButton(); });
+      main.querySelector('#m-clear').addEventListener('click', () => { items = []; uploadSeq = 0; results.innerHTML = ''; renderItems(); updateButton(); });
     };
 
     panel.innerHTML = `
@@ -356,6 +397,30 @@
       if (r) r.disabled = !history.canRedo();
     };
 
+    const syncPageOrderBadges = (orderedEls, cloneInfo = null) => {
+      const uidToPage = new Map(pages.map(p => [p.uid, p]));
+      orderedEls.forEach((el, idx) => {
+        const p = uidToPage.get(el.dataset.uid);
+        const pos = idx + 1;
+        const origLabel = p && p.sourceIndex !== null ? String(p.sourceIndex + 1) : 'B';
+        const moved = p && p.sourceIndex !== null && (p.sourceIndex + 1) !== pos;
+        const applyTo = (cardEl) => {
+          const badge = cardEl.querySelector('.page-order-badge');
+          if (badge) {
+            badge.textContent = origLabel;
+            badge.classList.toggle('is-moved', !!moved);
+            badge.title = moved ? `Original Page ${origLabel} (now at position ${pos})` : `Page ${origLabel}`;
+          }
+          const tag = cardEl.querySelector('.page-moved-tag');
+          if (tag) tag.classList.toggle('hidden', !moved);
+        };
+        applyTo(el);
+        if (cloneInfo?.clone && cloneInfo.draggingEl === el) {
+          applyTo(cloneInfo.clone);
+        }
+      });
+    };
+
     const loadFile = async (file) => {
       if (detectFileType(file) !== 'pdf') { showToast('PDF files only.', 'warning'); return; }
       sourceFile = file;
@@ -378,7 +443,7 @@
           const { canvas } = await pdf.renderPdfPageToCanvas(pdfDoc, pg.sourceIndex + 1, { scale: 0.42 });
           pg.thumbDataUrl = canvas.toDataURL('image/jpeg', 0.74);
           const box = main.querySelector(`[data-uid="${pg.uid}"] .page-thumb-box`);
-          if (box) box.innerHTML = `<img src="${pg.thumbDataUrl}" alt="Page ${pg.sourceIndex + 1}" style="transform:rotate(${pg.rotationDelta}deg);">`;
+          if (box) box.innerHTML = `<img src="${pg.thumbDataUrl}" alt="Page ${pg.sourceIndex + 1}" draggable="false" style="transform:rotate(${pg.rotationDelta}deg);">`;
           if (i % 4 === 3) await yieldToUI();
         }
       } catch (err) { showToast(err.message, 'error'); renderEmpty(); }
@@ -387,6 +452,8 @@
     const renderEmpty = () => ui.renderDropZone(main, { title: 'Drop a PDF', desc: '', accept: '.pdf', id: 'org-drop' }, f => loadFile(f[0]));
 
     const renderGrid = () => {
+      sortable?.destroy?.();
+      sortable = null;
       if (!sourceFile) { renderEmpty(); return; }
       const activeCount = pages.filter(p => !p.removed).length;
       const selCount = pages.filter(p => p.selected).length;
@@ -397,6 +464,7 @@
             <strong>${escapeHtml(sourceFile.name)}</strong>
             <span class="fmt-chip">${activeCount}p</span>
             ${selCount ? `<span class="savings-badge">${selCount} selected</span>` : ''}
+            ${pages.length > 1 ? `<span class="sort-hint-pill">⠿ Drag · Hold on mobile</span>` : ''}
           </div>
           <div class="toolbar-group">
             <button type="button" class="btn btn-secondary btn-xs" id="org-sel-all">All</button>
@@ -415,14 +483,21 @@
         const card = document.createElement('div');
         card.className = `page-card ${p.selected ? 'selected' : ''} ${p.removed ? 'removed' : ''}`;
         card.dataset.uid = p.uid;
+        const pos = idx + 1;
+        const origLabel = p.sourceIndex !== null ? String(p.sourceIndex + 1) : 'B';
+        const moved = p.sourceIndex !== null && (p.sourceIndex + 1) !== pos;
         card.innerHTML = `
-          <div class="page-check">✓</div>
+          <span class="page-order-badge ${moved ? 'is-moved' : ''}" title="${moved ? `Original Page ${origLabel} (now at position ${pos})` : `Page ${origLabel}`}">${origLabel}</span>
+          <div class="page-check" data-no-drag>✓</div>
           <div class="page-thumb-box">
-            ${p.sourceIndex === null ? `<span class="fmt-chip">BLANK</span>` : p.thumbDataUrl ? `<img src="${p.thumbDataUrl}" alt="Page ${p.sourceIndex + 1}" style="transform:rotate(${p.rotationDelta}deg);">` : `<div class="spinner dark"></div>`}
+            ${p.sourceIndex === null ? `<span class="fmt-chip">BLANK</span>` : p.thumbDataUrl ? `<img src="${p.thumbDataUrl}" alt="Page ${p.sourceIndex + 1}" draggable="false" style="transform:rotate(${p.rotationDelta}deg);">` : `<div class="spinner dark"></div>`}
           </div>
           <div class="page-label-row">
             <span>${p.sourceIndex === null ? 'Blank' : `Page ${p.sourceIndex + 1}`}</span>
-            ${p.rotationDelta ? `<span class="page-rot-badge">${pdf.normalizeAngle(p.rotationDelta)}°</span>` : ''}
+            <span style="display:inline-flex;align-items:center;gap:4px;">
+              <span class="page-moved-tag ${moved ? '' : 'hidden'}">moved</span>
+              ${p.rotationDelta ? `<span class="page-rot-badge">${pdf.normalizeAngle(p.rotationDelta)}°</span>` : ''}
+            </span>
           </div>
           <div class="page-actions">
             <button type="button" class="page-action-btn" data-act="rot-l" title="Rotate Left">↺</button>
@@ -437,22 +512,32 @@
         card.querySelector('.page-thumb-box').addEventListener('click', toggleSel);
         card.querySelector('[data-act="rot-l"]').addEventListener('click', e => { e.stopPropagation(); p.rotationDelta = pdf.normalizeAngle(p.rotationDelta - 90); pushHistory(); renderGrid(); });
         card.querySelector('[data-act="rot-r"]').addEventListener('click', e => { e.stopPropagation(); p.rotationDelta = pdf.normalizeAngle(p.rotationDelta + 90); pushHistory(); renderGrid(); });
-        card.querySelector('[data-act="dup"]').addEventListener('click', e => { e.stopPropagation(); pages.splice(idx + 1, 0, { ...p, uid: crypto.randomUUID(), selected: false, removed: false }); pushHistory(); renderGrid(); });
-        card.querySelector('[data-act="del"]').addEventListener('click', e => { e.stopPropagation(); if (mode === 'extract') p.removed = !p.removed; else pages.splice(idx, 1); pushHistory(); renderGrid(); });
+        card.querySelector('[data-act="dup"]').addEventListener('click', e => {
+          e.stopPropagation();
+          const curIdx = pages.findIndex(x => x.uid === p.uid);
+          pages.splice(curIdx + 1, 0, { ...p, uid: crypto.randomUUID(), selected: false, removed: false });
+          pushHistory(); renderGrid();
+        });
+        card.querySelector('[data-act="del"]').addEventListener('click', e => {
+          e.stopPropagation();
+          const curIdx = pages.findIndex(x => x.uid === p.uid);
+          if (mode === 'extract') p.removed = !p.removed;
+          else if (curIdx >= 0) pages.splice(curIdx, 1);
+          pushHistory(); renderGrid();
+        });
         gridEl.appendChild(card);
       });
 
-      if (global.Sortable) {
-        sortable = new global.Sortable(gridEl, {
-          animation: 180,
-          ghostClass: 'sortable-ghost',
-          onEnd: () => {
-            const order = [...gridEl.children].map(el => el.dataset.uid);
-            pages.sort((a, b) => order.indexOf(a.uid) - order.indexOf(b.uid));
-            pushHistory();
-          }
-        });
-      }
+      sortable = ui.enableSmoothSort(gridEl, {
+        itemSelector: ':scope > .page-card',
+        getId: el => el.dataset.uid,
+        onLiveReorder: (orderedEls, cloneInfo) => syncPageOrderBadges(orderedEls, cloneInfo),
+        onReorder: (orderedIds, orderedEls) => {
+          pages.sort((a, b) => orderedIds.indexOf(a.uid) - orderedIds.indexOf(b.uid));
+          syncPageOrderBadges(orderedEls);
+          pushHistory();
+        }
+      });
 
       main.querySelector('#org-sel-all').addEventListener('click', () => { pages.forEach(p => p.selected = true); renderGrid(); });
       main.querySelector('#org-sel-none').addEventListener('click', () => { pages.forEach(p => p.selected = false); renderGrid(); });
@@ -560,96 +645,166 @@
   }
 
   /* ----------------------------------------------------------------------
-     3. SPLIT PDF (Live Color-Coded Split + Click-to-Cut Scissors + Spread Half)
+     3. SPLIT PDF (Live Color-Coded Split + Drag Reorder + Scissors + Half)
      ---------------------------------------------------------------------- */
   function mountSplitPdf(root, { initialFiles = [], onChainTool }) {
     const { main, panel, progress, results } = makeTwoCol(root);
     let sourceFile = null, totalPages = 0, splitMode = 'ranges', halfDir = 'vertical';
-    let visualCuts = new Set(); // 1-based page numbers after which a split cut occurs
+    let pageOrder = []; // 0-based original page indices in current visual slot order
+    let visualCuts = new Set(); // 1-based visual slot numbers after which a split cut occurs
+    let sortable = null;
+    let loadSeq = 0;
 
-    const syncRangeFromCuts = () => {
-      if (!totalPages) return;
-      const sorted = [...visualCuts].filter(n => n >= 1 && n < totalPages).sort((a, b) => a - b);
-      const parts = [];
-      let start = 1;
-      for (const cut of sorted) {
-        parts.push(start === cut ? `${start}` : `${start}-${cut}`);
-        start = cut + 1;
+    const isOrderMixed = (orderArr = pageOrder) =>
+      orderArr.some((origIdx, slotIdx) => origIdx !== slotIdx);
+
+    const formatGroupCompact = (indices0Based) => {
+      if (!indices0Based.length) return '';
+      const chunks = [];
+      let i = 0;
+      while (i < indices0Based.length) {
+        let j = i;
+        while (j + 1 < indices0Based.length && indices0Based[j + 1] === indices0Based[j] + 1) j++;
+        if (j > i) chunks.push(`${indices0Based[i] + 1}-${indices0Based[j] + 1}`);
+        else chunks.push(`${indices0Based[i] + 1}`);
+        i = j + 1;
       }
-      parts.push(start === totalPages ? `${start}` : `${start}-${totalPages}`);
-      panel.querySelector('#sp-ranges').value = parts.join(', ');
+      return chunks.join('+');
+    };
+
+    const getSlotGroupsFromCuts = (orderArr = pageOrder) => {
+      const len = orderArr.length;
+      if (!len) return [];
+      const sorted = [...visualCuts].filter(n => n >= 1 && n < len).sort((a, b) => a - b);
+      const groups = [];
+      let start = 0;
+      for (const cut of sorted) {
+        groups.push(orderArr.slice(start, cut));
+        start = cut;
+      }
+      groups.push(orderArr.slice(start));
+      return groups.filter(g => g.length);
+    };
+
+    const syncRangeFromCuts = (orderArr = pageOrder) => {
+      if (!orderArr.length) return;
+      const groups = getSlotGroupsFromCuts(orderArr);
+      panel.querySelector('#sp-ranges').value = groups.map(formatGroupCompact).join(', ');
     };
 
     const syncCutsFromRange = () => {
       visualCuts.clear();
       if (splitMode !== 'ranges' || !totalPages) return;
       const groups = parsePageRanges(panel.querySelector('#sp-ranges').value, totalPages, { keepGroups: true });
+      const origToSlot = new Map(pageOrder.map((origIdx, slotIdx) => [origIdx, slotIdx]));
       groups.forEach((g, gi) => {
-        if (gi < groups.length - 1 && g.length) visualCuts.add(g[g.length - 1] + 1);
+        if (gi < groups.length - 1 && g.length) {
+          const lastSlot = origToSlot.get(g[g.length - 1]);
+          if (lastSlot !== undefined && lastSlot < totalPages - 1) visualCuts.add(lastSlot + 1);
+        }
       });
     };
 
-    const updateSplitHighlights = () => {
+    const updateSplitHighlights = (liveCards = null, cloneInfo = null) => {
       if (!totalPages) return;
-      const pageToGroup = new Map();
+      const cards = liveCards || Array.from(main.querySelectorAll('#sp-thumbs .page-card'));
+      const currentOrder = cards.length ? cards.map(c => parseInt(c.dataset.pidx, 10)) : pageOrder;
+      const slotToGroup = new Map();
+      const origToGroup = new Map();
       let groupCount = 0;
 
       if (splitMode === 'half') {
-        for (let i = 0; i < totalPages; i++) pageToGroup.set(i, 0);
+        for (let s = 0; s < currentOrder.length; s++) slotToGroup.set(s, 0);
         groupCount = totalPages * 2;
       } else if (splitMode === 'all') {
-        for (let i = 0; i < totalPages; i++) pageToGroup.set(i, i);
+        for (let s = 0; s < currentOrder.length; s++) slotToGroup.set(s, s);
         groupCount = totalPages;
       } else if (splitMode === 'every') {
         const n = Math.max(1, parseInt(panel.querySelector('#sp-every').value, 10) || 1);
-        for (let i = 0; i < totalPages; i++) pageToGroup.set(i, Math.floor(i / n));
+        for (let s = 0; s < currentOrder.length; s++) slotToGroup.set(s, Math.floor(s / n));
         groupCount = Math.ceil(totalPages / n);
+      } else if (liveCards) {
+        // Live drag preview: assign parts by current visual slots & cuts
+        const groups = getSlotGroupsFromCuts(currentOrder);
+        let slotCursor = 0;
+        groups.forEach((g, gi) => {
+          g.forEach(() => { slotToGroup.set(slotCursor++, gi); });
+        });
+        groupCount = groups.length;
       } else {
         const groups = parsePageRanges(panel.querySelector('#sp-ranges').value, totalPages, { keepGroups: true });
-        groups.forEach((g, gi) => g.forEach(i => { if (!pageToGroup.has(i)) pageToGroup.set(i, gi); }));
+        groups.forEach((g, gi) => g.forEach(origIdx => { if (!origToGroup.has(origIdx)) origToGroup.set(origIdx, gi); }));
         groupCount = groups.length;
       }
 
       const sumEl = main.querySelector('#sp-live-summary');
       if (sumEl) sumEl.textContent = splitMode === 'half' ? `→ ${groupCount} halved pages` : (groupCount ? `→ ${groupCount} PDF${groupCount > 1 ? 's' : ''}` : 'No pages matched');
 
-      main.querySelectorAll('#sp-thumbs .page-card').forEach(card => {
-        const idx = parseInt(card.dataset.pidx, 10);
-        const badge = card.querySelector('.split-part-badge');
-        const cutBtn = card.querySelector('.split-cut-btn');
-        const halfLine = card.querySelector('.split-half-line');
-        if (cutBtn) {
-          const isCut = visualCuts.has(idx + 1);
-          cutBtn.classList.toggle('hidden', splitMode !== 'ranges' || idx >= totalPages - 1);
-          cutBtn.classList.toggle('active', isCut);
-        }
-        if (halfLine) {
-          halfLine.classList.toggle('hidden', splitMode !== 'half');
-          halfLine.classList.toggle('horiz', halfDir === 'horizontal');
-        }
-        if (splitMode === 'half') {
-          card.style.borderColor = '#2563eb';
-          card.style.opacity = '1';
-          if (badge) { badge.textContent = `2×`; badge.style.background = '#2563eb'; badge.classList.remove('hidden'); }
-        } else if (pageToGroup.has(idx)) {
-          const g = pageToGroup.get(idx);
-          const col = SPLIT_COLORS[g % SPLIT_COLORS.length];
-          card.style.borderColor = col;
-          card.style.opacity = '1';
-          if (badge) { badge.textContent = `Part ${g + 1}`; badge.style.background = col; badge.classList.remove('hidden'); }
-        } else {
-          card.style.borderColor = 'var(--border-light)';
-          card.style.opacity = '0.45';
-          if (badge) badge.classList.add('hidden');
+      const resetBtn = main.querySelector('#sp-reset-order');
+      if (resetBtn) resetBtn.classList.toggle('hidden', !isOrderMixed(currentOrder));
+
+      cards.forEach((card, slotIdx) => {
+        const origIdx = parseInt(card.dataset.pidx, 10);
+        const pos = slotIdx + 1;
+        const moved = pos !== (origIdx + 1);
+        const isCut = visualCuts.has(pos);
+        const groupIdx = splitMode === 'ranges' && !liveCards ? origToGroup.get(origIdx) : slotToGroup.get(slotIdx);
+
+        const applyToCard = (targetCard) => {
+          const badge = targetCard.querySelector('.split-part-badge');
+          const orderBadge = targetCard.querySelector('.page-order-badge');
+          const movedTag = targetCard.querySelector('.page-moved-tag');
+          const cutBtn = targetCard.querySelector('.split-cut-btn');
+          const halfLine = targetCard.querySelector('.split-half-line');
+
+          if (orderBadge) {
+            orderBadge.textContent = String(origIdx + 1);
+            orderBadge.classList.toggle('is-moved', moved);
+            orderBadge.title = moved ? `Original Page ${origIdx + 1} (now in slot #${pos})` : `Page ${origIdx + 1}`;
+          }
+          if (movedTag) movedTag.classList.toggle('hidden', !moved);
+          if (cutBtn) {
+            cutBtn.classList.toggle('hidden', splitMode !== 'ranges' || slotIdx >= cards.length - 1);
+            cutBtn.classList.toggle('active', isCut);
+            cutBtn.title = `Split after slot #${pos}`;
+          }
+          if (halfLine) {
+            halfLine.classList.toggle('hidden', splitMode !== 'half');
+            halfLine.classList.toggle('horiz', halfDir === 'horizontal');
+          }
+          if (splitMode === 'half') {
+            targetCard.style.borderColor = '#2563eb';
+            targetCard.style.opacity = '1';
+            if (badge) { badge.textContent = `2×`; badge.style.background = '#2563eb'; badge.classList.remove('hidden'); }
+          } else if (groupIdx !== undefined) {
+            const col = SPLIT_COLORS[groupIdx % SPLIT_COLORS.length];
+            targetCard.style.borderColor = col;
+            targetCard.style.opacity = '1';
+            if (badge) { badge.textContent = `Part ${groupIdx + 1}`; badge.style.background = col; badge.classList.remove('hidden'); }
+          } else {
+            targetCard.style.borderColor = 'var(--border-light)';
+            targetCard.style.opacity = '0.45';
+            if (badge) badge.classList.add('hidden');
+          }
+        };
+
+        applyToCard(card);
+        if (cloneInfo?.clone && cloneInfo.draggingEl === card) {
+          applyToCard(cloneInfo.clone);
         }
       });
     };
 
     const loadFile = async (file) => {
       if (detectFileType(file) !== 'pdf') { showToast('PDF files only.', 'warning'); return; }
+      const mySeq = ++loadSeq;
+      sortable?.destroy?.();
+      sortable = null;
       sourceFile = file;
       const doc = await pdf.loadPdfJsDoc(file);
+      if (mySeq !== loadSeq) { await doc.destroy?.(); return; }
       totalPages = doc.numPages;
+      pageOrder = Array.from({ length: totalPages }, (_, i) => i);
       visualCuts.clear();
       if (totalPages > 1) visualCuts.add(Math.ceil(totalPages / 2));
 
@@ -659,46 +814,95 @@
             <strong>${escapeHtml(file.name)}</strong>
             <span class="fmt-chip">${totalPages}p</span>
             <span class="savings-badge" id="sp-live-summary"></span>
+            ${totalPages > 1 ? `<span class="sort-hint-pill">⠿ Drag · Hold on mobile</span>` : ''}
           </div>
-          <button type="button" class="btn btn-secondary btn-xs" id="sp-change">Change</button>
+          <div class="toolbar-group">
+            <button type="button" class="btn btn-secondary btn-xs hidden" id="sp-reset-order">Reset Order</button>
+            <button type="button" class="btn btn-secondary btn-xs" id="sp-change">Change</button>
+          </div>
         </div>
         <div class="pages-grid" id="sp-thumbs"></div>
       `;
-      main.querySelector('#sp-change').addEventListener('click', () => { sourceFile = null; totalPages = 0; results.innerHTML = ''; renderEmpty(); panel.querySelector('#sp-run').disabled = true; });
+
+      const grid = main.querySelector('#sp-thumbs');
+      main.querySelector('#sp-change').addEventListener('click', () => {
+        loadSeq++;
+        sortable?.destroy?.(); sortable = null;
+        sourceFile = null; totalPages = 0; pageOrder = []; results.innerHTML = '';
+        renderEmpty();
+        panel.querySelector('#sp-run').disabled = true;
+      });
+      main.querySelector('#sp-reset-order').addEventListener('click', () => {
+        pageOrder = Array.from({ length: totalPages }, (_, i) => i);
+        const byOrig = new Map(Array.from(grid.children).map(c => [parseInt(c.dataset.pidx, 10), c]));
+        pageOrder.forEach(idx => { const c = byOrig.get(idx); if (c) grid.appendChild(c); });
+        syncRangeFromCuts();
+        updateSplitHighlights();
+      });
+
       panel.querySelector('#sp-run').disabled = false;
       syncRangeFromCuts();
 
-      const grid = main.querySelector('#sp-thumbs');
-      for (let i = 1; i <= Math.min(totalPages, 36); i++) {
+      // Mount all cards immediately so drag-and-drop works right away while thumbnails stream in
+      for (let i = 0; i < totalPages; i++) {
         const card = document.createElement('div');
         card.className = 'page-card';
-        card.dataset.pidx = String(i - 1);
-        card.style.cursor = 'default';
+        card.dataset.pidx = String(i);
         card.innerHTML = `
           <span class="split-part-badge hidden"></span>
+          <span class="page-order-badge right">${i + 1}</span>
           <div class="page-thumb-box" style="position:relative;">
             <div class="spinner dark"></div>
             <div class="split-half-line hidden"></div>
           </div>
           <div class="page-label-row">
-            <span>Page ${i}</span>
-            ${i < totalPages ? `<button type="button" class="split-cut-btn" data-cut="${i}" title="Split after page ${i}">✂</button>` : ''}
+            <span style="display:inline-flex;align-items:center;gap:4px;">
+              <span>Page ${i + 1}</span>
+              <span class="page-moved-tag hidden">moved</span>
+            </span>
+            <button type="button" class="split-cut-btn" title="Split after slot #${i + 1}">✂</button>
           </div>
         `;
-        card.querySelector('.split-cut-btn')?.addEventListener('click', () => {
-          if (visualCuts.has(i)) visualCuts.delete(i);
-          else visualCuts.add(i);
+        card.querySelector('.split-cut-btn')?.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const currentSlot = Array.from(grid.children).indexOf(card) + 1;
+          if (currentSlot < 1 || currentSlot >= totalPages) return;
+          if (visualCuts.has(currentSlot)) visualCuts.delete(currentSlot);
+          else visualCuts.add(currentSlot);
           syncRangeFromCuts();
           updateSplitHighlights();
         });
         grid.appendChild(card);
+      }
+
+      sortable = ui.enableSmoothSort(grid, {
+        itemSelector: ':scope > .page-card',
+        getId: el => el.dataset.pidx,
+        onLiveReorder: (orderedEls, cloneInfo) => {
+          updateSplitHighlights(orderedEls, cloneInfo);
+        },
+        onReorder: (orderedIds, orderedEls) => {
+          pageOrder = orderedIds.map(id => parseInt(id, 10));
+          if (splitMode === 'ranges') syncRangeFromCuts(pageOrder);
+          updateSplitHighlights();
+        }
+      });
+
+      updateSplitHighlights();
+
+      // Render thumbnails progressively without blocking drag interactions
+      for (let i = 1; i <= totalPages; i++) {
+        if (mySeq !== loadSeq) break;
         const { canvas } = await pdf.renderPdfPageToCanvas(doc, i, { scale: 0.36 });
-        const box = card.querySelector('.page-thumb-box');
-        box.innerHTML = `<img src="${canvas.toDataURL('image/jpeg', 0.68)}"><div class="split-half-line ${splitMode === 'half' ? '' : 'hidden'} ${halfDir === 'horizontal' ? 'horiz' : ''}"></div>`;
-        if (i % 5 === 0) await yieldToUI();
+        if (mySeq !== loadSeq) break;
+        const card = grid.querySelector(`.page-card[data-pidx="${i - 1}"]`);
+        const box = card?.querySelector('.page-thumb-box');
+        if (box) {
+          box.innerHTML = `<img src="${canvas.toDataURL('image/jpeg', 0.68)}" alt="Page ${i}" draggable="false"><div class="split-half-line ${splitMode === 'half' ? '' : 'hidden'} ${halfDir === 'horizontal' ? 'horiz' : ''}"></div>`;
+        }
+        if (i % 4 === 0) await yieldToUI();
       }
       await doc.destroy?.();
-      updateSplitHighlights();
     };
 
     const renderEmpty = () => ui.renderDropZone(main, { title: 'Drop a PDF to split', desc: '', accept: '.pdf', id: 'sp-drop' }, f => loadFile(f[0]));
@@ -714,7 +918,7 @@
       </div>
       <div id="sp-ranges-wrap" class="field">
         <label class="field-label">Pages</label>
-        <input type="text" class="input" id="sp-ranges" value="1" placeholder="1-3, 4-6">
+        <input type="text" class="input" id="sp-ranges" value="1" placeholder="1-3, 4-6 or 1+5+2, 3-4">
       </div>
       <div id="sp-every-wrap" class="field hidden">
         <label class="field-label">Pages per file</label>
@@ -737,6 +941,7 @@
       panel.querySelector('#sp-ranges-wrap').classList.toggle('hidden', splitMode !== 'ranges');
       panel.querySelector('#sp-every-wrap').classList.toggle('hidden', splitMode !== 'every');
       panel.querySelector('#sp-half-wrap').classList.toggle('hidden', splitMode !== 'half');
+      if (splitMode === 'ranges' && totalPages) syncRangeFromCuts();
       updateSplitHighlights();
     }));
     panel.querySelectorAll('[data-hdir]').forEach(btn => btn.addEventListener('click', () => {
@@ -758,7 +963,8 @@
           mode: splitMode,
           ranges: rStr,
           everyN: parseInt(panel.querySelector('#sp-every').value, 10) || 1,
-          halfDirection: halfDir
+          halfDirection: halfDir,
+          pageOrder
         }, (c, t, m) => tracker.update(c, t, m));
         tracker.done('Done'); setTimeout(() => tracker.remove(), 600);
         const stem = getBaseName(sourceFile.name);
@@ -774,6 +980,7 @@
 
     renderEmpty();
     if (initialFiles.length) loadFile(initialFiles[0]);
+    return () => { loadSeq++; sortable?.destroy?.(); };
   }
 
   /* ----------------------------------------------------------------------
@@ -1490,15 +1697,20 @@
       }
     };
 
+    let wmSortable = null;
     const renderLayerList = () => {
       const box = panel.querySelector('#wm-layers-list');
       if (!box) return;
+      wmSortable?.destroy?.();
+      wmSortable = null;
       box.innerHTML = '';
       layers.forEach((l, idx) => {
         const row = document.createElement('div');
         row.className = `layer-row ${l.id === selectedId ? 'active' : ''} ${!l.visible ? 'is-hidden' : ''}`;
+        row.dataset.id = l.id;
         const label = l.kind === 'image' ? (l.imageFile ? l.imageFile.name : `Logo ${idx + 1}`) : ((l.text || '(empty)').slice(0, 20));
         row.innerHTML = `
+          ${layers.length > 1 ? `<span class="drag-grip" title="Drag to reorder">⋮⋮</span>` : ''}
           <span class="layer-swatch" style="background:${l.kind === 'image' ? '#2563eb' : escapeHtml(l.color)};"></span>
           <span class="layer-name" title="${escapeHtml(label)}">${escapeHtml(label)}</span>
           <div class="layer-btns">
@@ -1519,6 +1731,18 @@
         });
         box.appendChild(row);
       });
+      if (layers.length > 1) {
+        wmSortable = ui.enableSmoothSort(box, {
+          itemSelector: ':scope > .layer-row',
+          axis: 'y',
+          liftScale: 0.96,
+          getId: el => el.dataset.id,
+          onReorder: (orderedIds) => {
+            layers.sort((a, b) => orderedIds.indexOf(a.id) - orderedIds.indexOf(b.id));
+            drawLiveOverlay();
+          }
+        });
+      }
     };
 
     const syncPanelToLayer = () => {
@@ -1715,7 +1939,7 @@
     syncPanelToLayer();
     renderEmpty();
     if (initialFiles.length) loadFile(initialFiles[0]);
-    return () => pdfDoc?.destroy?.();
+    return () => { wmSortable?.destroy?.(); pdfDoc?.destroy?.(); };
   }
 
   /* ----------------------------------------------------------------------

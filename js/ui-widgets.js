@@ -343,11 +343,526 @@
     document.getElementById('preview-modal')?.classList.add('hidden');
   }
 
+  /**
+   * iOS / Android home-screen-style smooth FLIP drag-and-reorder engine.
+   * - Desktop (mouse/pen): drag immediately past a small movement threshold (clicks still work).
+   * - Mobile (touch): press-and-hold (~220ms) with press feedback & haptic pulse, then drag;
+   *   moving during the hold cancels drag so native page scrolling stays completely smooth.
+   * - Smooth FLIP spring gliding as sibling cards make room in real time.
+   * - Live callback (`onLiveReorder`) updates visible numbers/badges while dragging.
+   */
+  function enableSmoothSort(container, opts = {}) {
+    if (!container) return { destroy() {} };
+
+    const {
+      itemSelector = ':scope > *',
+      ignoreSelector = 'button, a, input, select, textarea, label, [data-no-drag]',
+      touchHoldMs = 220,
+      mouseThreshold = 5,
+      touchCancelMove = 10,
+      axis = 'both', // 'both' | 'y' | 'x'
+      liftScale = 0.92,
+      getId = (el) => el.dataset.id || el.dataset.uid || el.dataset.pidx || '',
+      onStart = null,
+      onLiveReorder = null,
+      onReorder = null
+    } = opts;
+
+    const getItems = () => Array.from(container.querySelectorAll(itemSelector));
+    const isReducedMotion = () =>
+      document.documentElement.getAttribute('data-reduce-motion') === 'true' ||
+      global.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+
+    container.classList.add('smooth-sort-container');
+    if (axis === 'x') container.classList.add('smooth-sort-x');
+    if (axis === 'y') container.classList.add('smooth-sort-y');
+
+    let state = null;
+    let suppressClickUntil = 0;
+
+    const captureRestingRects = () => {
+      const map = new Map();
+      getItems().forEach(el => {
+        const r = el.getBoundingClientRect();
+        map.set(el, {
+          left: r.left, top: r.top, right: r.right, bottom: r.bottom,
+          width: r.width, height: r.height
+        });
+      });
+      if (state) {
+        state.restingRects = map;
+        state.snapScrollX = global.scrollX;
+        state.snapScrollY = global.scrollY;
+        state.snapContainerScrollLeft = container.scrollLeft;
+        state.snapContainerScrollTop = container.scrollTop;
+      }
+      return map;
+    };
+
+    const getAdjustedRect = (el) => {
+      if (!state || !state.restingRects) return el.getBoundingClientRect();
+      const base = state.restingRects.get(el);
+      if (!base) return el.getBoundingClientRect();
+      const dsx = (global.scrollX - state.snapScrollX) + (container.scrollLeft - state.snapContainerScrollLeft);
+      const dsy = (global.scrollY - state.snapScrollY) + (container.scrollTop - state.snapContainerScrollTop);
+      return {
+        left: base.left - dsx,
+        right: base.right - dsx,
+        top: base.top - dsy,
+        bottom: base.bottom - dsy,
+        width: base.width,
+        height: base.height
+      };
+    };
+
+    const performFlipSwap = (targetEl) => {
+      if (!state || !targetEl || targetEl === state.item) return;
+      const items = getItems();
+      const fromIdx = items.indexOf(state.item);
+      const toIdx = items.indexOf(targetEl);
+      if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return;
+
+      const siblings = items.filter(el => el !== state.item);
+
+      // FIRST: snapshot current visual positions of all siblings (including mid-animation)
+      const firstRects = new Map();
+      siblings.forEach(el => firstRects.set(el, el.getBoundingClientRect()));
+
+      // Clear active inline transforms before mutating DOM so LAST measures true resting grid slots
+      siblings.forEach(el => {
+        el.style.transition = 'none';
+        el.style.transform = '';
+      });
+
+      // DOM MOVE: place placeholder into target slot
+      if (fromIdx < toIdx) {
+        container.insertBefore(state.item, targetEl.nextSibling);
+      } else {
+        container.insertBefore(state.item, targetEl);
+      }
+
+      // Pulse placeholder slot so user sees the landing spot open up
+      state.item.classList.remove('sort-slot-pulse');
+      void state.item.offsetWidth;
+      state.item.classList.add('sort-slot-pulse');
+
+      // LAST: measure new resting layout slots (also refreshes hit-test map!)
+      const lastRects = captureRestingRects();
+      const reduced = isReducedMotion();
+
+      // INVERT: place moved siblings back at their previous visual coordinates
+      const moved = [];
+      siblings.forEach(el => {
+        const first = firstRects.get(el);
+        const last = lastRects.get(el);
+        if (!first || !last) return;
+        const dx = first.left - last.left;
+        const dy = first.top - last.top;
+        if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
+          el.style.transition = 'none';
+          el.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
+          moved.push(el);
+        }
+      });
+
+      if (moved.length) {
+        // Single reflow for entire batch
+        void container.offsetWidth;
+        // PLAY: rich visible spring glide into new slots (across columns & rows)
+        const trans = reduced ? 'none' : 'transform 380ms cubic-bezier(0.22, 1.12, 0.36, 1), box-shadow 220ms ease';
+        moved.forEach(el => {
+          if (el._slideTimer) clearTimeout(el._slideTimer);
+          el.classList.add('sort-sliding');
+          el.style.transition = trans;
+          el.style.transform = 'translate3d(0, 0, 0)';
+          el._slideTimer = setTimeout(() => {
+            el.classList.remove('sort-sliding');
+            el._slideTimer = null;
+          }, reduced ? 0 : 390);
+        });
+      }
+
+      state.lastSwappedEl = targetEl;
+      state.lastSwapTs = performance.now();
+      state.orderChanged = true;
+
+      if (state.isTouch) {
+        try { navigator.vibrate?.(8); } catch (_) {}
+      }
+
+      if (onLiveReorder) {
+        onLiveReorder(getItems(), { draggingEl: state.item, clone: state.clone });
+      }
+    };
+
+    const hitTestAndSwap = () => {
+      if (!state || !state.dragging) return;
+      const cx = state.curTx + state.startRect.width / 2;
+      const cy = state.curTy + state.startRect.height / 2;
+
+      const phRect = getAdjustedRect(state.item);
+      if (cx >= phRect.left && cx <= phRect.right && cy >= phRect.top && cy <= phRect.bottom) {
+        return;
+      }
+
+      const items = getItems();
+      const now = performance.now();
+      let candidate = null;
+      let bestDist = Infinity;
+
+      for (const el of items) {
+        if (el === state.item) continue;
+        const r = getAdjustedRect(el);
+        const padX = axis === 'y' ? 24 : 4;
+        const padY = axis === 'x' ? 24 : 4;
+        if (cx >= r.left - padX && cx <= r.right + padX && cy >= r.top - padY && cy <= r.bottom + padY) {
+          const ex = r.left + r.width / 2;
+          const ey = r.top + r.height / 2;
+          const dist = Math.hypot(cx - ex, cy - ey);
+          if (dist < bestDist) {
+            bestDist = dist;
+            candidate = el;
+          }
+        }
+      }
+
+      if (candidate) {
+        if (candidate === state.lastSwappedEl && (now - state.lastSwapTs) < 160) return;
+        performFlipSwap(candidate);
+      }
+    };
+
+    const updateClonePosition = (clientX, clientY) => {
+      if (!state || !state.clone) return;
+      const dx = clientX - state.lastClientX;
+      state.lastClientX = clientX;
+      state.lastClientY = clientY;
+
+      const tx = axis === 'y' ? state.startRect.left : (clientX - state.offsetX);
+      const ty = axis === 'x' ? state.startRect.top : (clientY - state.offsetY);
+      state.curTx = tx;
+      state.curTy = ty;
+
+      const reduced = isReducedMotion();
+      const scale = reduced ? 0.96 : liftScale;
+      const targetTilt = (reduced || axis === 'y') ? 0 : Math.max(-3.2, Math.min(3.2, dx * 0.24));
+      state.tilt = state.tilt * 0.65 + targetTilt * 0.35;
+
+      state.clone.style.transform = `translate3d(${tx}px, ${ty}px, 0) scale(${scale}) rotate(${state.tilt.toFixed(2)}deg)`;
+    };
+
+    const autoScrollLoop = () => {
+      if (!state || !state.dragging) return;
+      const edge = 64;
+      const maxSpeed = 14;
+      let scrolled = false;
+
+      if (axis !== 'x') {
+        const vh = global.innerHeight;
+        if (state.lastClientY < edge) {
+          const ratio = (edge - state.lastClientY) / edge;
+          global.scrollBy(0, -Math.ceil(ratio * maxSpeed));
+          scrolled = true;
+        } else if (state.lastClientY > vh - edge) {
+          const ratio = (state.lastClientY - (vh - edge)) / edge;
+          global.scrollBy(0, Math.ceil(ratio * maxSpeed));
+          scrolled = true;
+        }
+      }
+
+      if (axis === 'x' && container.scrollWidth > container.clientWidth) {
+        const cr = container.getBoundingClientRect();
+        const xEdge = 48;
+        if (state.lastClientX < cr.left + xEdge) {
+          const ratio = ((cr.left + xEdge) - state.lastClientX) / xEdge;
+          container.scrollLeft -= Math.ceil(ratio * 12);
+          scrolled = true;
+        } else if (state.lastClientX > cr.right - xEdge) {
+          const ratio = (state.lastClientX - (cr.right - xEdge)) / xEdge;
+          container.scrollLeft += Math.ceil(ratio * 12);
+          scrolled = true;
+        }
+      }
+
+      if (scrolled) {
+        hitTestAndSwap();
+      }
+      state.rafId = requestAnimationFrame(autoScrollLoop);
+    };
+
+    const startDrag = (clientX, clientY) => {
+      if (!state || state.dragging) return;
+      state.dragging = true;
+      state.holding = false;
+      state.item.classList.remove('sort-holding');
+
+      const rect = state.item.getBoundingClientRect();
+      state.startRect = rect;
+      state.offsetX = clientX - rect.left;
+      state.offsetY = clientY - rect.top;
+      state.lastClientX = clientX;
+      state.lastClientY = clientY;
+      state.curTx = rect.left;
+      state.curTy = rect.top;
+      state.tilt = 0;
+      state.initialIds = getItems().map(getId);
+
+      // Build compact, semi-transparent floating clone
+      const clone = state.item.cloneNode(true);
+      clone.removeAttribute('id');
+      clone.querySelectorAll('[id]').forEach(n => n.removeAttribute('id'));
+      clone.classList.remove('sort-holding', 'sort-placeholder', 'sort-sliding');
+      clone.classList.add('sort-floating-clone');
+      clone.style.position = 'fixed';
+      clone.style.left = '0';
+      clone.style.top = '0';
+      clone.style.width = `${rect.width}px`;
+      clone.style.height = `${rect.height}px`;
+      clone.style.margin = '0';
+      clone.style.zIndex = '9999';
+      clone.style.pointerEvents = 'none';
+      clone.style.animation = 'none';
+      clone.style.transformOrigin = 'center center';
+      clone.style.opacity = '1';
+      clone.style.transform = `translate3d(${rect.left}px, ${rect.top}px, 0) scale(1)`;
+      document.body.appendChild(clone);
+      state.clone = clone;
+
+      container.classList.add('is-sorting');
+      document.body.classList.add('fc-is-sorting');
+      state.item.classList.add('sort-placeholder');
+
+      captureRestingRects();
+
+      if (state.isTouch) {
+        try { navigator.vibrate?.(20); } catch (_) {}
+      }
+
+      // Smooth shrink + slight fade on pickup
+      const reduced = isReducedMotion();
+      void clone.offsetWidth;
+      if (!reduced) {
+        clone.style.transition = 'opacity 180ms ease, box-shadow 180ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1)';
+      }
+      clone.style.opacity = '0.80';
+      updateClonePosition(clientX, clientY);
+      if (!reduced) {
+        setTimeout(() => {
+          if (state && state.clone === clone && state.dragging) {
+            clone.style.transition = 'opacity 180ms ease, box-shadow 180ms ease';
+          }
+        }, 185);
+      }
+
+      if (onStart) onStart({ item: state.item, clone });
+      state.rafId = requestAnimationFrame(autoScrollLoop);
+    };
+
+    const cleanupTimers = () => {
+      if (!state) return;
+      if (state.holdPreTimer) { clearTimeout(state.holdPreTimer); state.holdPreTimer = null; }
+      if (state.holdTimer) { clearTimeout(state.holdTimer); state.holdTimer = null; }
+      if (state.rafId) { cancelAnimationFrame(state.rafId); state.rafId = null; }
+    };
+
+    const detachWindowListeners = () => {
+      global.removeEventListener('pointermove', onPointerMove);
+      global.removeEventListener('pointerup', onPointerUp);
+      global.removeEventListener('pointercancel', onPointerCancel);
+      global.removeEventListener('touchmove', onTouchMoveGuard);
+    };
+
+    const cancelPending = () => {
+      if (!state) return;
+      cleanupTimers();
+      state.item?.classList.remove('sort-holding');
+      detachWindowListeners();
+      state = null;
+    };
+
+    const finishDrag = () => {
+      if (!state) return;
+      const s = state;
+      cleanupTimers();
+      detachWindowListeners();
+      state = null;
+
+      if (!s.dragging) {
+        s.item?.classList.remove('sort-holding');
+        return;
+      }
+
+      suppressClickUntil = performance.now() + 140;
+      const reduced = isReducedMotion();
+      const targetRect = s.item.getBoundingClientRect();
+
+      const finalize = () => {
+        s.clone?.remove();
+        s.item?.classList.remove('sort-placeholder', 'sort-holding', 'sort-slot-pulse');
+        container.classList.remove('is-sorting');
+        document.body.classList.remove('fc-is-sorting');
+        getItems().forEach(el => {
+          if (el._slideTimer) { clearTimeout(el._slideTimer); el._slideTimer = null; }
+          el.classList.remove('sort-sliding', 'sort-slot-pulse');
+          el.style.transition = '';
+          el.style.transform = '';
+        });
+
+        const finalEls = getItems();
+        const finalIds = finalEls.map(getId);
+        const changed = finalIds.length !== s.initialIds.length || finalIds.some((id, i) => id !== s.initialIds[i]);
+        if (changed && onReorder) {
+          onReorder(finalIds, finalEls);
+        }
+      };
+
+      if (reduced || !s.clone) {
+        finalize();
+      } else {
+        s.clone.classList.add('sort-settling');
+        s.clone.style.transition = 'transform 240ms cubic-bezier(0.22, 1.1, 0.36, 1), box-shadow 220ms ease, opacity 220ms ease';
+        s.clone.style.opacity = '1';
+        s.clone.style.transform = `translate3d(${targetRect.left}px, ${targetRect.top}px, 0) scale(1) rotate(0deg)`;
+        setTimeout(finalize, 245);
+      }
+    };
+
+    const onTouchMoveGuard = (e) => {
+      if (state && state.dragging) {
+        e.preventDefault();
+      }
+    };
+
+    const onPointerMove = (e) => {
+      if (!state || e.pointerId !== state.pointerId) return;
+
+      if (!state.dragging) {
+        const dist = Math.hypot(e.clientX - state.startX, e.clientY - state.startY);
+        if (state.isTouch) {
+          state.lastClientX = e.clientX;
+          state.lastClientY = e.clientY;
+          if (dist > touchCancelMove) {
+            cancelPending();
+          }
+        } else if (dist >= mouseThreshold) {
+          startDrag(e.clientX, e.clientY);
+        }
+        return;
+      }
+
+      updateClonePosition(e.clientX, e.clientY);
+      hitTestAndSwap();
+    };
+
+    const onPointerUp = (e) => {
+      if (!state || e.pointerId !== state.pointerId) return;
+      finishDrag();
+    };
+
+    const onPointerCancel = (e) => {
+      if (!state || e.pointerId !== state.pointerId) return;
+      if (state.dragging) finishDrag();
+      else cancelPending();
+    };
+
+    const onPointerDown = (e) => {
+      if (state) return;
+      if (e.pointerType !== 'touch' && e.button !== 0) return;
+
+      const items = getItems();
+      if (items.length < 2) return;
+      const item = items.find(el => el === e.target || el.contains(e.target));
+      if (!item) return;
+
+      if (ignoreSelector) {
+        const ignored = e.target.closest(ignoreSelector);
+        if (ignored && ignored !== item) return;
+      }
+
+      const isTouch = e.pointerType === 'touch';
+      state = {
+        item,
+        isTouch,
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        lastClientX: e.clientX,
+        lastClientY: e.clientY,
+        dragging: false,
+        holding: isTouch,
+        clone: null,
+        restingRects: null,
+        lastSwappedEl: null,
+        lastSwapTs: 0,
+        orderChanged: false,
+        holdPreTimer: null,
+        holdTimer: null,
+        rafId: null
+      };
+
+      global.addEventListener('pointermove', onPointerMove, { passive: true });
+      global.addEventListener('pointerup', onPointerUp, { passive: true });
+      global.addEventListener('pointercancel', onPointerCancel, { passive: true });
+      if (isTouch) {
+        global.addEventListener('touchmove', onTouchMoveGuard, { passive: false });
+        state.holdPreTimer = setTimeout(() => {
+          if (state && !state.dragging) state.item.classList.add('sort-holding');
+        }, 65);
+        state.holdTimer = setTimeout(() => {
+          if (state && !state.dragging) {
+            startDrag(state.lastClientX, state.lastClientY);
+          }
+        }, touchHoldMs);
+      }
+    };
+
+    const onClickCapture = (e) => {
+      if (performance.now() < suppressClickUntil) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+
+    const onContextMenu = (e) => {
+      if (state && (state.holding || state.dragging)) {
+        e.preventDefault();
+      }
+    };
+
+    const onDragStart = (e) => {
+      if (e.target.closest(itemSelector)) {
+        e.preventDefault();
+      }
+    };
+
+    container.addEventListener('pointerdown', onPointerDown);
+    container.addEventListener('click', onClickCapture, true);
+    container.addEventListener('contextmenu', onContextMenu);
+    container.addEventListener('dragstart', onDragStart);
+
+    return {
+      destroy() {
+        if (state?.dragging) {
+          state.clone?.remove();
+          state.item?.classList.remove('sort-placeholder', 'sort-holding');
+          container.classList.remove('is-sorting');
+          document.body.classList.remove('fc-is-sorting');
+        }
+        cancelPending();
+        container.removeEventListener('pointerdown', onPointerDown);
+        container.removeEventListener('click', onClickCapture, true);
+        container.removeEventListener('contextmenu', onContextMenu);
+        container.removeEventListener('dragstart', onDragStart);
+      }
+    };
+  }
+
   FCPro.ui = {
     renderDropZone,
     createProgressTracker,
     renderResultsCenter,
     openPreviewModal,
-    closePreviewModal
+    closePreviewModal,
+    enableSmoothSort
   };
 })(window);

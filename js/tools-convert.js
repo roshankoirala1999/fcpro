@@ -336,7 +336,7 @@
      ---------------------------------------------------------------------- */
   function mountImageConverter(root, { initialFiles = [], onChainTool }) {
     const { main, panel, progress, results } = makeTwoCol(root);
-    let files = [], fmt = 'webp';
+    let files = [], fmt = 'webp', uploadSeq = 0, sortable = null;
 
     const cssFilterFor = (f) => ({
       grayscale: 'grayscale(100%)', sepia: 'sepia(85%)',
@@ -354,9 +354,29 @@
       });
     };
 
+    const syncCardBadges = (orderedEls, cloneInfo = null) => {
+      const idMap = new Map(files.map(f => [f.id, f]));
+      orderedEls.forEach((el, idx) => {
+        const it = idMap.get(el.dataset.id);
+        const orig = it ? it.origOrder : (idx + 1);
+        const pos = idx + 1;
+        const moved = pos !== orig;
+        const applyTo = (cardEl) => {
+          const badge = cardEl.querySelector('.file-card-order');
+          if (badge) {
+            badge.textContent = String(orig);
+            badge.classList.toggle('is-moved', moved);
+            badge.title = moved ? `Image #${orig} (now at position ${pos})` : `Image #${orig}`;
+          }
+        };
+        applyTo(el);
+        if (cloneInfo?.clone && cloneInfo.draggingEl === el) applyTo(cloneInfo.clone);
+      });
+    };
+
     const addFiles = (newFiles) => {
       for (const f of newFiles) {
-        if (isImageType(detectFileType(f))) files.push({ id: crypto.randomUUID(), file: f, url: trackUrl(f) });
+        if (isImageType(detectFileType(f))) files.push({ id: crypto.randomUUID(), origOrder: ++uploadSeq, file: f, url: trackUrl(f) });
         else showToast(`Images only: ${f.name}`, 'warning');
       }
       renderList();
@@ -364,20 +384,35 @@
     };
 
     const renderList = () => {
+      sortable?.destroy?.();
+      sortable = null;
       if (!files.length) {
+        uploadSeq = 0;
         ui.renderDropZone(main, { title: 'Drop images', desc: 'WEBP · AVIF · PNG · JPG · ICO', accept: '.jpg,.jpeg,.png,.webp,.gif,.bmp,.svg,.ico', multiple: true, id: 'ic-drop' }, addFiles);
         return;
       }
-      main.innerHTML = `<div class="toolbar-strip"><strong>${files.length} image${files.length > 1 ? 's' : ''}</strong><button type="button" class="btn btn-danger btn-xs" id="ic-clr">Clear</button></div><div class="files-grid" id="ic-grid"></div><div id="ic-add"></div>`;
+      main.innerHTML = `<div class="toolbar-strip"><div class="toolbar-group"><strong>${files.length} image${files.length > 1 ? 's' : ''}</strong>${files.length > 1 ? `<span class="sort-hint-pill">⠿ Drag · Hold on mobile</span>` : ''}</div><button type="button" class="btn btn-danger btn-xs" id="ic-clr">Clear</button></div><div class="files-grid" id="ic-grid"></div><div id="ic-add"></div>`;
       const grid = main.querySelector('#ic-grid');
-      files.forEach(item => {
+      files.forEach((item, idx) => {
         const card = document.createElement('div');
-        card.className = 'file-card'; card.style.cursor = 'default';
-        card.innerHTML = `<div class="file-card-thumb"><img src="${item.url}" alt="${escapeHtml(item.file.name)}"></div><div class="file-card-body"><div class="file-card-name" title="${escapeHtml(item.file.name)}">${escapeHtml(item.file.name)}</div><div class="file-card-meta">${detectFileType(item.file).toUpperCase()} · ${formatBytes(item.file.size)}</div><div class="file-card-actions"><button type="button" class="btn btn-danger btn-xs">✕</button></div></div>`;
-        card.querySelector('button').addEventListener('click', () => { files = files.filter(x => x.id !== item.id); renderList(); panel.querySelector('#ic-run').disabled = !files.length; });
+        card.className = 'file-card';
+        card.dataset.id = item.id;
+        const pos = idx + 1;
+        const moved = pos !== item.origOrder;
+        card.innerHTML = `<span class="file-card-order ${moved ? 'is-moved' : ''}" title="${moved ? `Image #${item.origOrder} (now at position ${pos})` : `Image #${item.origOrder}`}">${item.origOrder}</span><div class="file-card-thumb"><img src="${item.url}" alt="${escapeHtml(item.file.name)}" draggable="false"></div><div class="file-card-body"><div class="file-card-name" title="${escapeHtml(item.file.name)}">${escapeHtml(item.file.name)}</div><div class="file-card-meta">${detectFileType(item.file).toUpperCase()} · ${formatBytes(item.file.size)}</div><div class="file-card-actions"><button type="button" class="btn btn-danger btn-xs">✕</button></div></div>`;
+        card.querySelector('button').addEventListener('click', e => { e.stopPropagation(); files = files.filter(x => x.id !== item.id); renderList(); panel.querySelector('#ic-run').disabled = !files.length; });
         grid.appendChild(card);
       });
-      main.querySelector('#ic-clr').addEventListener('click', () => { files = []; results.innerHTML = ''; renderList(); panel.querySelector('#ic-run').disabled = true; });
+      sortable = ui.enableSmoothSort(grid, {
+        itemSelector: ':scope > .file-card',
+        getId: el => el.dataset.id,
+        onLiveReorder: (orderedEls, cloneInfo) => syncCardBadges(orderedEls, cloneInfo),
+        onReorder: (orderedIds, orderedEls) => {
+          files.sort((a, b) => orderedIds.indexOf(a.id) - orderedIds.indexOf(b.id));
+          syncCardBadges(orderedEls);
+        }
+      });
+      main.querySelector('#ic-clr').addEventListener('click', () => { files = []; uploadSeq = 0; results.innerHTML = ''; renderList(); panel.querySelector('#ic-run').disabled = true; });
       ui.renderDropZone(main.querySelector('#ic-add'), { title: '+ Add images', desc: '', accept: 'image/*', multiple: true, compact: true, id: 'ic-add-in' }, addFiles);
       applyLiveThumbTransforms();
     };
@@ -468,6 +503,7 @@
       finally { btn.disabled = false; }
     });
     renderList(); if (initialFiles.length) addFiles(initialFiles);
+    return () => sortable?.destroy?.();
   }
 
   /* ----------------------------------------------------------------------
@@ -475,7 +511,7 @@
      ---------------------------------------------------------------------- */
   function mountImageCompressor(root, { initialFiles = [], onChainTool }) {
     const { main, panel, progress, results } = makeTwoCol(root);
-    let queue = [], activeIdx = 0, timer = null, lastPreviewRes = null;
+    let queue = [], activeIdx = 0, timer = null, lastPreviewRes = null, uploadSeq = 0, stripSortable = null;
 
     const getOpts = () => ({
       format: panel.querySelector('#imc-fmt').value,
@@ -508,8 +544,25 @@
       }, 160);
     };
 
+    const syncStripNums = (orderedEls, cloneInfo = null) => {
+      const idMap = new Map(queue.map(q => [q.id, q]));
+      orderedEls.forEach((el, idx) => {
+        const item = idMap.get(el.dataset.id);
+        const orig = item ? item.origOrder : (idx + 1);
+        const n = el.querySelector('.batch-thumb-num');
+        if (n) n.textContent = String(orig);
+        if (cloneInfo?.clone && cloneInfo.draggingEl === el) {
+          const cn = cloneInfo.clone.querySelector('.batch-thumb-num');
+          if (cn) cn.textContent = String(orig);
+        }
+      });
+    };
+
     const renderWorkspace = () => {
+      stripSortable?.destroy?.();
+      stripSortable = null;
       if (!queue.length) {
+        uploadSeq = 0;
         ui.renderDropZone(main, { title: 'Drop 1 or more images', desc: 'JPG · PNG · WEBP · AVIF', accept: '.jpg,.jpeg,.png,.webp,.bmp', multiple: true, id: 'imc-drop' }, addFiles);
         panel.querySelector('#imc-run').disabled = true;
         panel.querySelector('#imc-run').textContent = 'Save Image';
@@ -520,7 +573,7 @@
 
       main.innerHTML = `
         <div class="file-pill-bar">
-          <div class="toolbar-group"><strong>${escapeHtml(cur.file.name)}</strong>${queue.length > 1 ? `<span class="fmt-chip">${activeIdx + 1} / ${queue.length}</span>` : ''}</div>
+          <div class="toolbar-group"><strong>${escapeHtml(cur.file.name)}</strong>${queue.length > 1 ? `<span class="fmt-chip" id="imc-counter">${activeIdx + 1} / ${queue.length}</span>` : ''}</div>
           <div class="toolbar-group">
             <label class="btn btn-secondary btn-xs" style="cursor:pointer;">+ Add<input type="file" class="sr-only" id="imc-add" accept="image/*" multiple></label>
             <button type="button" class="btn btn-secondary btn-xs" id="imc-ch">Clear</button>
@@ -545,14 +598,33 @@
           const pill = document.createElement('button');
           pill.type = 'button';
           pill.className = `batch-thumb ${idx === activeIdx ? 'active' : ''}`;
-          pill.innerHTML = `<img src="${item.url}" alt="${escapeHtml(item.file.name)}"><span>${escapeHtml(item.file.name.slice(0, 12))}</span>`;
-          pill.addEventListener('click', () => { activeIdx = idx; renderWorkspace(); });
+          pill.dataset.id = item.id;
+          pill.innerHTML = `<span class="batch-thumb-num">${item.origOrder}</span><img src="${item.url}" alt="${escapeHtml(item.file.name)}" draggable="false"><span>${escapeHtml(item.file.name.slice(0, 12))}</span>`;
+          pill.addEventListener('click', () => {
+            const curPos = queue.findIndex(x => x.id === item.id);
+            if (curPos >= 0) { activeIdx = curPos; renderWorkspace(); }
+          });
           strip.appendChild(pill);
+        });
+        stripSortable = ui.enableSmoothSort(strip, {
+          itemSelector: ':scope > .batch-thumb',
+          axis: 'x',
+          liftScale: 0.94,
+          getId: el => el.dataset.id,
+          onLiveReorder: (orderedEls, cloneInfo) => syncStripNums(orderedEls, cloneInfo),
+          onReorder: (orderedIds, orderedEls) => {
+            const activeId = queue[activeIdx]?.id;
+            queue.sort((a, b) => orderedIds.indexOf(a.id) - orderedIds.indexOf(b.id));
+            activeIdx = Math.max(0, queue.findIndex(x => x.id === activeId));
+            syncStripNums(orderedEls);
+            const ctr = main.querySelector('#imc-counter');
+            if (ctr) ctr.textContent = `${activeIdx + 1} / ${queue.length}`;
+          }
         });
       }
 
       main.querySelector('#imc-add').addEventListener('change', e => { if (e.target.files?.length) addFiles([...e.target.files]); e.target.value = ''; });
-      main.querySelector('#imc-ch').addEventListener('click', () => { queue = []; results.innerHTML = ''; renderWorkspace(); });
+      main.querySelector('#imc-ch').addEventListener('click', () => { queue = []; uploadSeq = 0; results.innerHTML = ''; renderWorkspace(); });
       main.querySelector('#cmp-slider').addEventListener('input', e => {
         main.querySelector('#cmp-after-wrap').style.clipPath = `inset(0 0 0 ${e.target.value}%)`;
         main.querySelector('#cmp-handle').style.left = `${e.target.value}%`;
@@ -566,7 +638,7 @@
 
     const addFiles = (newFiles) => {
       for (const f of newFiles) {
-        if (isImageType(detectFileType(f))) queue.push({ id: crypto.randomUUID(), file: f, url: trackUrl(f) });
+        if (isImageType(detectFileType(f))) queue.push({ id: crypto.randomUUID(), origOrder: ++uploadSeq, file: f, url: trackUrl(f) });
         else showToast(`Images only: ${f.name}`, 'warning');
       }
       renderWorkspace();
@@ -637,6 +709,7 @@
     });
 
     renderWorkspace(); if (initialFiles.length) addFiles(initialFiles);
+    return () => stripSortable?.destroy?.();
   }
 
   /* ----------------------------------------------------------------------
@@ -887,7 +960,31 @@
      ---------------------------------------------------------------------- */
   function mountZipUtility(root, { initialFiles = [] }) {
     const { main, panel, progress, results } = makeTwoCol(root);
-    let mode = 'create', filesToZip = [], currentZip = null, zipSearch = '';
+    let mode = 'create', filesToZip = [], currentZip = null, zipSearch = '', uploadSeq = 0, zipSortable = null;
+
+    const pushZipFiles = (fs) => {
+      for (const f of fs) filesToZip.push({ id: crypto.randomUUID(), origOrder: ++uploadSeq, file: f });
+    };
+
+    const syncZipNums = (orderedEls, cloneInfo = null) => {
+      const idMap = new Map(filesToZip.map(x => [x.id, x]));
+      orderedEls.forEach((el, idx) => {
+        const entry = idMap.get(el.dataset.id);
+        const orig = entry ? entry.origOrder : (idx + 1);
+        const pos = idx + 1;
+        const moved = pos !== orig;
+        const applyTo = (rowEl) => {
+          const badge = rowEl.querySelector('.zip-entry-order');
+          if (badge) {
+            badge.textContent = String(orig);
+            badge.classList.toggle('is-moved', moved);
+            badge.title = moved ? `File #${orig} (now at position ${pos})` : `File #${orig}`;
+          }
+        };
+        applyTo(el);
+        if (cloneInfo?.clone && cloneInfo.draggingEl === el) applyTo(cloneInfo.clone);
+      });
+    };
 
     const renderExtractList = () => {
       const list = main.querySelector('#uz-list');
@@ -914,20 +1011,46 @@
     };
 
     const render = () => {
+      zipSortable?.destroy?.();
+      zipSortable = null;
       if (mode === 'create') {
         if (!filesToZip.length) {
-          ui.renderDropZone(main, { title: 'Drop files to zip', desc: '', accept: '*/*', multiple: true, id: 'zp-drop' }, fs => { filesToZip.push(...fs); render(); panel.querySelector('#zp-run').disabled = false; });
+          uploadSeq = 0;
+          ui.renderDropZone(main, { title: 'Drop files to zip', desc: '', accept: '*/*', multiple: true, id: 'zp-drop' }, fs => { pushZipFiles(fs); render(); panel.querySelector('#zp-run').disabled = false; });
         } else {
-          main.innerHTML = `<div class="toolbar-strip"><strong>${filesToZip.length} files · ${formatBytes(filesToZip.reduce((s, f) => s + f.size, 0))}</strong><button type="button" class="btn btn-danger btn-xs" id="zp-clr">Clear</button></div><div class="zip-entry-list" id="zp-list"></div><div id="zp-add" style="margin-top:11px;"></div>`;
+          const totalSz = filesToZip.reduce((s, it) => s + it.file.size, 0);
+          main.innerHTML = `<div class="toolbar-strip"><div class="toolbar-group"><strong>${filesToZip.length} file${filesToZip.length > 1 ? 's' : ''} · ${formatBytes(totalSz)}</strong>${filesToZip.length > 1 ? `<span class="sort-hint-pill">⠿ Drag · Hold on mobile</span>` : ''}</div><button type="button" class="btn btn-danger btn-xs" id="zp-clr">Clear</button></div><div class="zip-entry-list" id="zp-list"></div><div id="zp-add" style="margin-top:11px;"></div>`;
           const list = main.querySelector('#zp-list');
-          filesToZip.forEach((f, idx) => {
-            const row = document.createElement('div'); row.className = 'zip-entry';
-            row.innerHTML = `<span class="zip-entry-name">${escapeHtml(f.name)}</span><div style="display:flex;align-items:center;gap:8px;"><span class="zip-entry-size">${formatBytes(f.size)}</span><button class="btn btn-danger btn-xs">✕</button></div>`;
-            row.querySelector('button').addEventListener('click', () => { filesToZip.splice(idx, 1); render(); panel.querySelector('#zp-run').disabled = !filesToZip.length; });
+          filesToZip.forEach((entry, idx) => {
+            const pos = idx + 1;
+            const moved = pos !== entry.origOrder;
+            const row = document.createElement('div');
+            row.className = 'zip-entry is-draggable';
+            row.dataset.id = entry.id;
+            row.innerHTML = `<div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;"><span class="drag-grip" title="Drag to reorder">⋮⋮</span><span class="zip-entry-order ${moved ? 'is-moved' : ''}" title="${moved ? `File #${entry.origOrder} (now at position ${pos})` : `File #${entry.origOrder}`}">${entry.origOrder}</span><span class="zip-entry-name">${escapeHtml(entry.file.name)}</span></div><div style="display:flex;align-items:center;gap:8px;"><span class="zip-entry-size">${formatBytes(entry.file.size)}</span><button type="button" class="btn btn-danger btn-xs">✕</button></div>`;
+            row.querySelector('button').addEventListener('click', (e) => {
+              e.stopPropagation();
+              filesToZip = filesToZip.filter(x => x.id !== entry.id);
+              render();
+              panel.querySelector('#zp-run').disabled = !filesToZip.length;
+            });
             list.appendChild(row);
           });
-          main.querySelector('#zp-clr').addEventListener('click', () => { filesToZip = []; render(); panel.querySelector('#zp-run').disabled = true; });
-          ui.renderDropZone(main.querySelector('#zp-add'), { title: '+ Add files', desc: '', accept: '*/*', multiple: true, compact: true, id: 'zp-add-in' }, fs => { filesToZip.push(...fs); render(); });
+          if (filesToZip.length > 1) {
+            zipSortable = ui.enableSmoothSort(list, {
+              itemSelector: ':scope > .zip-entry',
+              axis: 'y',
+              liftScale: 0.96,
+              getId: el => el.dataset.id,
+              onLiveReorder: (orderedEls, cloneInfo) => syncZipNums(orderedEls, cloneInfo),
+              onReorder: (orderedIds, orderedEls) => {
+                filesToZip.sort((a, b) => orderedIds.indexOf(a.id) - orderedIds.indexOf(b.id));
+                syncZipNums(orderedEls);
+              }
+            });
+          }
+          main.querySelector('#zp-clr').addEventListener('click', () => { filesToZip = []; uploadSeq = 0; render(); panel.querySelector('#zp-run').disabled = true; });
+          ui.renderDropZone(main.querySelector('#zp-add'), { title: '+ Add files', desc: '', accept: '*/*', multiple: true, compact: true, id: 'zp-add-in' }, fs => { pushZipFiles(fs); render(); });
         }
       } else {
         if (!currentZip) {
@@ -982,9 +1105,10 @@
       const btn = panel.querySelector('#zp-run'); btn.disabled = true;
       const tracker = ui.createProgressTracker(progress);
       try {
-        const blob = await conv.createZipFromFiles(filesToZip, parseInt(panel.querySelector('#zp-lvl').value, 10) || 6, (c, t, m) => tracker.update(c, t, m));
+        const rawFiles = filesToZip.map(x => x.file);
+        const blob = await conv.createZipFromFiles(rawFiles, parseInt(panel.querySelector('#zp-lvl').value, 10) || 6, (c, t, m) => tracker.update(c, t, m));
         tracker.done('Done'); setTimeout(() => tracker.remove(), 600);
-        ui.renderResultsCenter(results, { headline: 'ZIP Ready', outputs: [{ originalName: `${panel.querySelector('#zp-name').value || 'archive'}.zip`, ext: 'zip', blob, originalSize: filesToZip.reduce((s, f) => s + f.size, 0), note: `${filesToZip.length} files` }] });
+        ui.renderResultsCenter(results, { headline: 'ZIP Ready', outputs: [{ originalName: `${panel.querySelector('#zp-name').value || 'archive'}.zip`, ext: 'zip', blob, originalSize: rawFiles.reduce((s, f) => s + f.size, 0), note: `${rawFiles.length} files` }] });
       } catch (err) { tracker.remove(); showToast(err.message, 'error'); }
       finally { btn.disabled = false; }
     });
@@ -994,8 +1118,9 @@
         panel.querySelectorAll('[data-zm]').forEach(x => x.classList.toggle('active', x.dataset.zm === 'extract'));
         panel.querySelector('#zp-c').classList.add('hidden');
         conv.inspectZip(initialFiles[0]).then(z => { currentZip = z; currentZip.name = initialFiles[0].name; render(); });
-      } else { filesToZip.push(...initialFiles); panel.querySelector('#zp-run').disabled = false; render(); }
+      } else { pushZipFiles(initialFiles); panel.querySelector('#zp-run').disabled = false; render(); }
     } else render();
+    return () => zipSortable?.destroy?.();
   }
 
   FCPro.convertTools = {
