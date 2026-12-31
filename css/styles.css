@@ -647,6 +647,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 }
 
 .workspace-header-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.workspace-header-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-left: auto; }
 
 .back-btn {
   display: inline-flex;
@@ -662,6 +663,32 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 }
 
 .back-btn:hover { background: var(--bg-muted); color: var(--text-primary); transform: translateX(-2px); }
+
+.start-new-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: var(--radius-full);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-light);
+  color: var(--text-primary);
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all var(--transition-fast);
+}
+.start-new-btn svg { transition: transform 320ms var(--ease-spring); flex-shrink: 0; }
+.start-new-btn:hover {
+  background: var(--accent-bg, var(--bg-muted));
+  color: var(--accent-text, var(--text-primary));
+  border-color: var(--accent-solid, var(--border-strong));
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-xs);
+}
+.start-new-btn:hover svg { transform: rotate(-180deg); }
+.start-new-btn:active { transform: translateY(0) scale(0.97); }
 
 .ws-tool-icon {
   width: 42px;

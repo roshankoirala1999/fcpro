@@ -117,6 +117,19 @@
     }
   }
 
+  async function clearHandoffFiles() {
+    try {
+      const db = await openHandoffDb();
+      await new Promise((resolve) => {
+        const tx = db.transaction(HANDOFF_STORE, 'readwrite');
+        tx.objectStore(HANDOFF_STORE).delete('pending');
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      });
+      db.close();
+    } catch (_) {}
+  }
+
   /* ---- Theme, Motion & Settings ---- */
   function applyTheme(theme) {
     document.documentElement.setAttribute('data-theme', theme);
@@ -521,6 +534,28 @@
     });
   }
 
+  async function startNewTool() {
+    const toolId = activeToolId || getPageToolId();
+    if (!toolId || !getToolById(toolId)) return;
+
+    if (typeof activeCleanup === 'function') {
+      try { activeCleanup(); } catch (_) {}
+      activeCleanup = null;
+    }
+    FCPro._activeEditor = null;
+    revokeAllUrls();
+    await clearHandoffFiles();
+    if (FCPro.ui?.closePreviewModal) FCPro.ui.closePreviewModal();
+
+    if (toolId === 'write-pdf') {
+      try { localStorage.removeItem('tkp_writer_draft_v1'); } catch (_) {}
+    }
+
+    mountDedicatedTool(toolId, []);
+    global.scrollTo({ top: 0, behavior: 'smooth' });
+    showToast('Started fresh — all uploaded files cleared.', 'info', 2000);
+  }
+
   /* ---- Bootstrap ---- */
   async function init() {
     let savedTheme = 'light';
@@ -538,6 +573,7 @@
     if (brandHome && brandHome.tagName === 'A') brandHome.setAttribute('href', homeUrl());
     const wsBack = document.getElementById('ws-back-btn');
     if (wsBack && wsBack.tagName === 'A') wsBack.setAttribute('href', homeUrl());
+    document.getElementById('ws-start-new')?.addEventListener('click', () => { startNewTool(); });
 
     const pdfjsLib = global['pdfjs-dist/build/pdf'];
     if (pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
@@ -569,6 +605,6 @@
     }
   }
 
-  FCPro.app = { openTool: navigateToTool, goHome, routeSmartFiles, toolUrl, homeUrl };
+  FCPro.app = { openTool: navigateToTool, goHome, startNew: startNewTool, routeSmartFiles, toolUrl, homeUrl };
   document.addEventListener('DOMContentLoaded', init);
 })(window);

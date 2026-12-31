@@ -57,7 +57,7 @@ Works smoothly on **GitHub Pages, Netlify, any web host, or directly on your PC*
 ---
 
 ## Settings, Download Center & Ergonomics
-- **Settings Menu (Top-Right)** — Unified gear menu housing **Day / Night Mode**, **User Manual (PDF)** download, **Animations** toggle, **Privacy Policy & Disclaimer**, **Suggestion** (sends your message directly to WhatsApp), and the **Developer** card (`RK` · WhatsApp `@roshankoirala`).
+- **Settings Menu (Top-Right)** — Unified gear menu housing **Day / Night Mode**, **User Manual (PDF)** download, **Animations** toggle, **Privacy Policy & Disclaimer**, **Suggestion** (sends your message directly to WhatsApp), and the **Developer** card (`RK` · WhatsApp).
 - **Live Rename & Batch ZIP** — Customize output prefix/suffix/filename dynamically or download multi-file batches as a ZIP.
 - **Built-in Preview Modal** — Inspect multi-page PDFs, images, and text before saving.
 - **Workflow Chaining** — Send any finished PDF/image straight into another tool (Compress, Split, Edit, Sign, Watermark, Crop, Rotate, Page Numbers, To Images, To Text) without re-uploading.

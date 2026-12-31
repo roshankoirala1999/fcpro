@@ -184,7 +184,7 @@
   }
 
   function mountDateConverter(root) {
-    let mode = 'ad-to-bs'; // 'ad-to-bs' | 'bs-to-ad' | 'diff'
+    let mode = 'bs-to-ad'; // 'bs-to-ad' | 'ad-to-bs' | 'diff'
 
     const now = new Date();
     const todayAd = { year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate() };
@@ -215,12 +215,12 @@
       <div class="workspace-layout">
         <div class="ws-main-card">
           <div class="seg-group" style="margin-bottom:18px;max-width:420px;">
-            <button type="button" class="seg-btn active" data-dm="ad-to-bs">AD → BS</button>
-            <button type="button" class="seg-btn" data-dm="bs-to-ad">BS → AD</button>
+            <button type="button" class="seg-btn active" data-dm="bs-to-ad">BS → AD</button>
+            <button type="button" class="seg-btn" data-dm="ad-to-bs">AD → BS</button>
             <button type="button" class="seg-btn" data-dm="diff">Duration</button>
           </div>
 
-          <div id="dc-ad-box">
+          <div id="dc-ad-box" class="hidden">
             <div class="field">
               <label class="field-label"><span>AD Date</span><button type="button" class="btn btn-secondary btn-xs" id="dc-today-ad">Today</button></label>
               <div class="dc-ad-row">
@@ -233,7 +233,7 @@
             </div>
           </div>
 
-          <div id="dc-bs-box" class="hidden">
+          <div id="dc-bs-box">
             <div class="field dc-date-field">
               <label class="field-label"><span>BS Date</span><button type="button" class="btn btn-secondary btn-xs" id="dc-today-bs">Today</button></label>
               <div class="dc-masked-wrap has-cal">
