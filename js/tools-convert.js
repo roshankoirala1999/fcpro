@@ -1123,12 +1123,985 @@
     return () => zipSortable?.destroy?.();
   }
 
+  /* ----------------------------------------------------------------------
+     9. RESIZE IMAGE (Samsung-Style Crop/Rotate + %/KB Target + Max Quality)
+     ---------------------------------------------------------------------- */
+  function mountResizeImage(root, { initialFiles = [], onChainTool }) {
+    const { main, panel, results } = makeTwoCol(root);
+
+    const RATIO_PRESETS = [
+      { id: 'free',  label: 'Free',     ratio: null },
+      { id: '2x2',   label: '2×2"',     ratio: 1 },
+      { id: '35x45', label: '35×45 mm', ratio: 35 / 45 },
+      { id: '4x6',   label: '4×6"',     ratio: 4 / 6 },
+      { id: '16x9',  label: '16:9',     ratio: 16 / 9 },
+      { id: '4x5',   label: '4:5',      ratio: 4 / 5 }
+    ];
+
+    const FORMAT_OPTIONS = [
+      { id: 'jpg',  label: 'JPG' },
+      { id: 'jpeg', label: 'JPEG' },
+      { id: 'png',  label: 'PNG' },
+      { id: 'webp', label: 'WEBP' },
+      { id: 'avif', label: 'AVIF' },
+      { id: 'bmp',  label: 'BMP' }
+    ];
+
+    const defaultEdit = () => ({
+      rot90: 0,
+      straighten: 0,
+      flipH: false,
+      flipV: false,
+      crop: { x: 0, y: 0, w: 1, h: 1 },
+      ratioId: 'free',
+      ratioFlipped: false
+    });
+
+    const cloneEdit = (e) => ({
+      rot90: e.rot90,
+      straighten: e.straighten,
+      flipH: e.flipH,
+      flipV: e.flipV,
+      crop: { x: e.crop.x, y: e.crop.y, w: e.crop.w, h: e.crop.h },
+      ratioId: e.ratioId,
+      ratioFlipped: e.ratioFlipped
+    });
+
+    let sourceFile = null;
+    let sourceImg = null;
+    let uploadedFmt = 'jpg';
+    let outputFmt = 'jpg';
+    let activeTab = 'resize'; // 'crop' | 'resize' | 'filetype'
+    let cropMode = false;
+    let committed = defaultEdit();
+    let draft = defaultEdit();
+
+    // Resize settings
+    let resizeKind = 'original'; // 'original' | 'percent' | 'target'
+    let reducePct = 0;           // 0 | 25 | 50 | 75 | custom 1..95
+    let targetVal = '';
+    let targetUnit = 'KB';       // 'KB' | 'MB'
+
+    // Live computation state
+    let workingCanvas = null;
+    let workingBaseBytes = 0;
+    let lastResult = null;
+    let lastPreviewUrl = null;
+    let estSeq = 0;
+    let estTimer = null;
+    let cropCleanup = null;
+
+    const detectUploadedFmt = (file) => {
+      const ext = (file?.name?.split('.').pop() || '').toLowerCase();
+      if (['jpg', 'jpeg', 'png', 'webp', 'avif', 'bmp'].includes(ext)) return ext;
+      const t = detectFileType(file);
+      if (t === 'jpeg') return 'jpg';
+      if (['png', 'webp', 'bmp'].includes(t)) return t;
+      return 'jpg';
+    };
+
+    const getLockedRatio = (cfg) => {
+      const p = RATIO_PRESETS.find(r => r.id === cfg.ratioId);
+      if (!p || !p.ratio) return null;
+      return cfg.ratioFlipped && p.ratio !== 1 ? (1 / p.ratio) : p.ratio;
+    };
+
+    const isEdited = (cfg) =>
+      cfg.rot90 !== 0 || cfg.straighten !== 0 || cfg.flipH || cfg.flipV ||
+      cfg.crop.x > 0.002 || cfg.crop.y > 0.002 || cfg.crop.w < 0.998 || cfg.crop.h < 0.998;
+
+    const buildOrientedCanvas = (cfg) => {
+      const natW = sourceImg.naturalWidth || sourceImg.width;
+      const natH = sourceImg.naturalHeight || sourceImg.height;
+      const rot = ((cfg.rot90 % 360) + 360) % 360;
+      const swap = rot === 90 || rot === 270;
+      const baseW = swap ? natH : natW;
+      const baseH = swap ? natW : natH;
+
+      const c = document.createElement('canvas');
+      c.width = baseW;
+      c.height = baseH;
+      const ctx = c.getContext('2d');
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+
+      // Auto-zoom inscription when straightening so no empty corners ever appear (Samsung Gallery style)
+      const radFine = (cfg.straighten * Math.PI) / 180;
+      const absSin = Math.abs(Math.sin(radFine));
+      const absCos = Math.abs(Math.cos(radFine));
+      const autoZoom = cfg.straighten
+        ? Math.max(absCos + (baseH / baseW) * absSin, absCos + (baseW / baseH) * absSin)
+        : 1;
+
+      ctx.save();
+      ctx.translate(baseW / 2, baseH / 2);
+      ctx.scale((cfg.flipH ? -1 : 1) * autoZoom, (cfg.flipV ? -1 : 1) * autoZoom);
+      ctx.rotate(((rot + cfg.straighten) * Math.PI) / 180);
+      ctx.drawImage(sourceImg, -natW / 2, -natH / 2, natW, natH);
+      ctx.restore();
+      return c;
+    };
+
+    const buildWorkingCanvas = (cfg) => {
+      const oriented = buildOrientedCanvas(cfg);
+      const sx = Math.max(0, Math.min(oriented.width - 1, Math.round(cfg.crop.x * oriented.width)));
+      const sy = Math.max(0, Math.min(oriented.height - 1, Math.round(cfg.crop.y * oriented.height)));
+      const sw = Math.max(1, Math.min(oriented.width - sx, Math.round(cfg.crop.w * oriented.width)));
+      const sh = Math.max(1, Math.min(oriented.height - sy, Math.round(cfg.crop.h * oriented.height)));
+      if (sx === 0 && sy === 0 && sw === oriented.width && sh === oriented.height) return oriented;
+      const out = document.createElement('canvas');
+      out.width = sw;
+      out.height = sh;
+      const octx = out.getContext('2d');
+      octx.drawImage(oriented, sx, sy, sw, sh, 0, 0, sw, sh);
+      return out;
+    };
+
+    const fitCenteredCropForRatio = (orientedW, orientedH, ratio) => {
+      if (!ratio) return { x: 0, y: 0, w: 1, h: 1 };
+      const imgAspect = orientedW / orientedH;
+      let wNorm, hNorm;
+      if (imgAspect > ratio) {
+        hNorm = 0.92;
+        wNorm = (hNorm * orientedH * ratio) / orientedW;
+        if (wNorm > 0.96) { wNorm = 0.96; hNorm = (wNorm * orientedW / ratio) / orientedH; }
+      } else {
+        wNorm = 0.92;
+        hNorm = (wNorm * orientedW / ratio) / orientedH;
+        if (hNorm > 0.96) { hNorm = 0.96; wNorm = (hNorm * orientedH * ratio) / orientedW; }
+      }
+      return {
+        x: Math.max(0, (1 - wNorm) / 2),
+        y: Math.max(0, (1 - hNorm) / 2),
+        w: Math.min(1, wNorm),
+        h: Math.min(1, hNorm)
+      };
+    };
+
+    const getTargetBytes = () => {
+      if (resizeKind === 'percent' && reducePct > 0) {
+        const refBytes = (!isEdited(committed) && outputFmt === uploadedFmt)
+          ? sourceFile.size
+          : (workingBaseBytes || sourceFile.size);
+        return Math.max(4096, Math.round(refBytes * (1 - Math.min(95, Math.max(1, reducePct)) / 100)));
+      }
+      if (resizeKind === 'target') {
+        const num = parseFloat(targetVal);
+        if (Number.isFinite(num) && num > 0) {
+          return Math.max(4096, Math.round(num * (targetUnit === 'MB' ? 1024 * 1024 : 1024)));
+        }
+      }
+      return 0;
+    };
+
+    const renderEstimateStrip = (loading = false) => {
+      const strip = main.querySelector('#ri-est-card');
+      if (!strip || !sourceFile) return;
+
+      if (loading || !lastResult) {
+        strip.innerHTML = `
+          <div class="ri-est-loading">
+            <div class="spinner dark" style="width:16px;height:16px;border-width:2px;"></div>
+            <span>Optimizing &amp; estimating max quality…</span>
+          </div>
+        `;
+        return;
+      }
+
+      const refBytes = (!isEdited(committed) && outputFmt === uploadedFmt)
+        ? sourceFile.size
+        : (workingBaseBytes || sourceFile.size);
+      const outBytes = lastResult.blob.size;
+      const diffPct = refBytes > 0 ? Math.round((1 - outBytes / refBytes) * 100) : 0;
+      const targetB = getTargetBytes();
+      const underTarget = targetB > 0 && outBytes <= targetB;
+      const qScore = lastResult.qualityScore;
+      const qColor = qScore >= 85 ? '#059669' : qScore >= 68 ? '#2563eb' : '#d97706';
+
+      strip.innerHTML = `
+        <div class="ri-est-grid">
+          <div class="ri-est-metric">
+            <span class="ri-est-k">Estimated Size</span>
+            <div class="ri-est-v-row">
+              <strong class="ri-est-v" id="ri-out-size">${formatBytes(outBytes)}</strong>
+              ${diffPct > 0
+                ? `<span class="savings-badge">-${diffPct}%</span>`
+                : diffPct < 0
+                  ? `<span class="savings-badge warn">+${Math.abs(diffPct)}%</span>`
+                  : `<span class="fmt-chip">Original</span>`}
+              ${underTarget ? `<span class="ri-fit-badge">✓ Under limit</span>` : ''}
+            </div>
+          </div>
+          <div class="ri-est-metric">
+            <span class="ri-est-k">Output &amp; Format</span>
+            <div class="ri-est-v-row">
+              <strong class="ri-est-sub">${lastResult.width} × ${lastResult.height} px</strong>
+              <span class="fmt-chip">${lastResult.ext.toUpperCase()}</span>
+            </div>
+          </div>
+          <div class="ri-est-metric">
+            <span class="ri-est-k">Estimated Quality</span>
+            <div class="ri-est-v-row">
+              <strong class="ri-est-sub" style="color:${qColor};">${qScore}% · ${escapeHtml(lastResult.qualityLabel)}</strong>
+            </div>
+            <div class="ri-q-track"><div class="ri-q-fill" style="width:${qScore}%;background:${qColor};"></div></div>
+          </div>
+        </div>
+      `;
+
+      // Also update subtle target hint inside Resize panel if visible
+      const hint = panel.querySelector('#ri-resize-hint');
+      if (hint) {
+        if (resizeKind === 'percent' && reducePct > 0) {
+          hint.textContent = `Target ≤ ${formatBytes(targetB)} (reduced by ${reducePct}%) · Result: ${formatBytes(outBytes)}`;
+        } else if (resizeKind === 'target' && targetB > 0) {
+          hint.textContent = outBytes <= targetB
+            ? `✓ Fits under ${targetVal} ${targetUnit} · Output: ${formatBytes(outBytes)}`
+            : `Closest smallest output: ${formatBytes(outBytes)}`;
+        } else {
+          hint.textContent = `Full quality · ${formatBytes(outBytes)} (${lastResult.width} × ${lastResult.height} px)`;
+        }
+      }
+    };
+
+    const scheduleEstimate = (immediate = false) => {
+      if (!sourceImg) return;
+      clearTimeout(estTimer);
+      const run = async () => {
+        const mySeq = ++estSeq;
+        renderEstimateStrip(true);
+        try {
+          workingCanvas = buildWorkingCanvas(committed);
+          const targetB = getTargetBytes();
+          const untouchedOriginal = !isEdited(committed) && outputFmt === uploadedFmt && targetB === 0;
+          let res;
+          if (untouchedOriginal) {
+            workingBaseBytes = sourceFile.size;
+            res = {
+              blob: sourceFile,
+              ext: uploadedFmt,
+              mime: sourceFile.type || 'image/jpeg',
+              width: workingCanvas.width,
+              height: workingCanvas.height,
+              qualityUsed: 1,
+              scaleUsed: 1,
+              qualityScore: 100,
+              qualityLabel: 'Original'
+            };
+          } else {
+            // Measure full-quality base size of the cropped/rotated working canvas for accurate % reduction
+            const baseRes = await conv.optimizeCanvasMaxQuality(workingCanvas, {
+              format: outputFmt,
+              targetBytes: 0
+            });
+            if (mySeq !== estSeq) return;
+            workingBaseBytes = baseRes.blob.size;
+            const effectiveTarget = getTargetBytes();
+            res = effectiveTarget > 0
+              ? await conv.optimizeCanvasMaxQuality(workingCanvas, { format: outputFmt, targetBytes: effectiveTarget })
+              : baseRes;
+          }
+          if (mySeq !== estSeq) return;
+
+          lastResult = res;
+          if (lastPreviewUrl) { try { URL.revokeObjectURL(lastPreviewUrl); } catch (_) {} }
+          lastPreviewUrl = URL.createObjectURL(res.blob);
+
+          const previewImg = main.querySelector('#ri-preview-img');
+          if (previewImg && !cropMode) previewImg.src = lastPreviewUrl;
+
+          renderEstimateStrip(false);
+          const dlBtn = panel.querySelector('#ri-download');
+          if (dlBtn) dlBtn.disabled = false;
+        } catch (err) {
+          if (mySeq === estSeq) showToast(err.message || 'Optimization failed.', 'error');
+        }
+      };
+      if (immediate) run();
+      else estTimer = setTimeout(run, 140);
+    };
+
+    const enterCropMode = () => {
+      if (!sourceImg) return;
+      draft = cloneEdit(committed);
+      cropMode = true;
+      activeTab = 'crop';
+      renderPanel();
+      renderStage();
+    };
+
+    const commitCropMode = () => {
+      committed = cloneEdit(draft);
+      cropMode = false;
+      activeTab = 'resize';
+      cropCleanup?.();
+      cropCleanup = null;
+      renderPanel();
+      renderStage();
+      scheduleEstimate(true);
+    };
+
+    const cancelCropMode = () => {
+      cropMode = false;
+      activeTab = 'resize';
+      cropCleanup?.();
+      cropCleanup = null;
+      renderPanel();
+      renderStage();
+    };
+
+    const renderStage = () => {
+      cropCleanup?.();
+      cropCleanup = null;
+
+      if (!sourceFile || !sourceImg) {
+        ui.renderDropZone(main, {
+          title: 'Drop an image to resize',
+          desc: 'JPG · JPEG · PNG · WEBP · AVIF · BMP',
+          accept: '.jpg,.jpeg,.png,.webp,.gif,.bmp,.avif',
+          multiple: false,
+          id: 'ri-drop'
+        }, fs => loadFile(fs[0]));
+        return;
+      }
+
+      const natW = sourceImg.naturalWidth || sourceImg.width;
+      const natH = sourceImg.naturalHeight || sourceImg.height;
+      const editedFlag = isEdited(committed);
+
+      if (!cropMode) {
+        main.innerHTML = `
+          <div class="file-pill-bar">
+            <div class="toolbar-group">
+              <strong>${escapeHtml(sourceFile.name)}</strong>
+              <span class="fmt-chip" id="ri-orig-meta">${formatBytes(sourceFile.size)} · ${natW} × ${natH} · ${uploadedFmt.toUpperCase()}</span>
+              ${editedFlag ? `<span class="savings-badge">Edited</span>` : ''}
+            </div>
+            <div class="toolbar-group">
+              <button type="button" class="btn btn-secondary btn-xs" id="ri-quick-crop">✂ Crop / Rotate</button>
+              <button type="button" class="btn btn-secondary btn-xs" id="ri-change">Change</button>
+            </div>
+          </div>
+
+          <div class="ri-preview-stage">
+            <img id="ri-preview-img" src="${lastPreviewUrl || ''}" alt="${escapeHtml(sourceFile.name)}">
+          </div>
+
+          <div class="ri-est-card" id="ri-est-card"></div>
+        `;
+        main.querySelector('#ri-quick-crop').addEventListener('click', enterCropMode);
+        main.querySelector('#ri-change').addEventListener('click', resetTool);
+        renderEstimateStrip(!lastResult);
+        return;
+      }
+
+      // ---- Samsung Gallery-Style Interactive Crop & Rotate Mode ----
+      const activeRatio = getLockedRatio(draft);
+      main.innerHTML = `
+        <div class="file-pill-bar">
+          <div class="toolbar-group">
+            <strong>Crop &amp; Rotate</strong>
+            <span class="fmt-chip" id="ri-crop-dims"></span>
+          </div>
+          <div class="toolbar-group">
+            <button type="button" class="btn btn-secondary btn-xs" id="ri-crop-reset">Reset</button>
+            <button type="button" class="btn btn-secondary btn-xs" id="ri-crop-cancel">Cancel</button>
+            <button type="button" class="btn btn-success btn-xs" id="ri-crop-done-top">✓ Done</button>
+          </div>
+        </div>
+
+        <div class="ri-crop-stage" id="ri-crop-stage">
+          <div class="ri-crop-canvas-wrap" id="ri-crop-wrap">
+            <canvas id="ri-crop-canvas"></canvas>
+            <div class="ri-crop-scrim" id="ri-crop-scrim"></div>
+            <div class="ri-crop-box" id="ri-crop-box">
+              <div class="ri-crop-grid">
+                <span class="ri-g-v1"></span><span class="ri-g-v2"></span>
+                <span class="ri-g-h1"></span><span class="ri-g-h2"></span>
+              </div>
+              <span class="ri-crop-pill" id="ri-crop-pill"></span>
+              <div class="ri-handle nw" data-h="nw"></div>
+              <div class="ri-handle n"  data-h="n"></div>
+              <div class="ri-handle ne" data-h="ne"></div>
+              <div class="ri-handle e"  data-h="e"></div>
+              <div class="ri-handle se" data-h="se"></div>
+              <div class="ri-handle s"  data-h="s"></div>
+              <div class="ri-handle sw" data-h="sw"></div>
+              <div class="ri-handle w"  data-h="w"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="ri-crop-controls">
+          <div class="ri-ratio-bar" id="ri-ratio-bar">
+            ${RATIO_PRESETS.map(p => `
+              <button type="button" class="ri-ratio-btn ${draft.ratioId === p.id ? 'active' : ''}" data-ratio="${p.id}">
+                ${escapeHtml(p.label)}
+              </button>
+            `).join('')}
+            <button type="button" class="ri-ratio-btn ${!activeRatio || activeRatio === 1 ? 'hidden' : ''}" id="ri-ratio-flip" title="Flip portrait / landscape">⇄</button>
+          </div>
+
+          <div class="ri-transform-bar">
+            <div class="toolbar-group">
+              <button type="button" class="btn btn-secondary btn-xs" id="ri-rot-l" title="Rotate Left 90°">↺ -90°</button>
+              <button type="button" class="btn btn-secondary btn-xs" id="ri-rot-r" title="Rotate Right 90°">↻ +90°</button>
+              <button type="button" class="btn btn-secondary btn-xs ${draft.flipH ? 'active' : ''}" id="ri-flip-h" title="Flip Horizontal">⇆ Flip H</button>
+              <button type="button" class="btn btn-secondary btn-xs ${draft.flipV ? 'active' : ''}" id="ri-flip-v" title="Flip Vertical">⇅ Flip V</button>
+            </div>
+            <div class="ri-straighten-wrap">
+              <span class="ri-str-label">Straighten</span>
+              <input type="range" class="range ri-str-range" id="ri-straighten" min="-45" max="45" step="0.5" value="${draft.straighten}">
+              <button type="button" class="ri-str-val" id="ri-str-reset" title="Reset angle to 0°">${draft.straighten > 0 ? `+${draft.straighten}` : draft.straighten}°</button>
+            </div>
+          </div>
+
+          <div class="ri-crop-footer">
+            <span class="ri-crop-lock-note" id="ri-crop-lock-note"></span>
+            <button type="button" class="btn btn-success btn-sm" id="ri-crop-done">✓ Done</button>
+          </div>
+        </div>
+      `;
+
+      const canvas = main.querySelector('#ri-crop-canvas');
+      const wrap = main.querySelector('#ri-crop-wrap');
+      const box = main.querySelector('#ri-crop-box');
+      const scrim = main.querySelector('#ri-crop-scrim');
+      const pill = main.querySelector('#ri-crop-pill');
+      const dimsChip = main.querySelector('#ri-crop-dims');
+      const lockNote = main.querySelector('#ri-crop-lock-note');
+
+      let orientedW = 1, orientedH = 1;
+
+      const drawCropCanvas = () => {
+        const oriented = buildOrientedCanvas(draft);
+        orientedW = oriented.width;
+        orientedH = oriented.height;
+        const maxStageW = Math.max(260, (main.querySelector('#ri-crop-stage')?.clientWidth || 620) - 24);
+        const maxStageH = 420;
+        const dispScale = Math.min(1, maxStageW / orientedW, maxStageH / orientedH);
+        const dw = Math.max(120, Math.round(orientedW * dispScale));
+        const dh = Math.max(120, Math.round(orientedH * dispScale));
+        canvas.width = dw;
+        canvas.height = dh;
+        canvas.style.width = `${dw}px`;
+        canvas.style.height = `${dh}px`;
+        wrap.style.width = `${dw}px`;
+        wrap.style.height = `${dh}px`;
+        const ctx = canvas.getContext('2d');
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(oriented, 0, 0, dw, dh);
+        syncCropOverlay();
+      };
+
+      const syncCropOverlay = () => {
+        const dw = canvas.width;
+        const dh = canvas.height;
+        const left = draft.crop.x * dw;
+        const top = draft.crop.y * dh;
+        const width = draft.crop.w * dw;
+        const height = draft.crop.h * dh;
+
+        box.style.left = `${left}px`;
+        box.style.top = `${top}px`;
+        box.style.width = `${width}px`;
+        box.style.height = `${height}px`;
+
+        // Darkened scrim with crisp cutout over the crop box using clip-path polygon
+        const r = left + width;
+        const b = top + height;
+        scrim.style.clipPath = `polygon(0% 0%, 100% 0%, 100% 100%, 0% 100%, 0% ${top}px, ${left}px ${top}px, ${left}px ${b}px, ${r}px ${b}px, ${r}px ${top}px, 0% ${top}px)`;
+
+        const pxW = Math.max(1, Math.round(draft.crop.w * orientedW));
+        const pxH = Math.max(1, Math.round(draft.crop.h * orientedH));
+        const preset = RATIO_PRESETS.find(p => p.id === draft.ratioId);
+        const locked = getLockedRatio(draft) !== null;
+        if (pill) pill.textContent = `${pxW} × ${pxH}`;
+        if (dimsChip) dimsChip.textContent = `${pxW} × ${pxH} px`;
+        if (lockNote) {
+          lockNote.textContent = locked
+            ? `Ratio locked (${preset.label}${draft.ratioFlipped ? ' Landscape' : ''}) — tap again to unlock`
+            : 'Free crop — drag any corner or edge';
+        }
+
+        // Update side panel crop readout if present
+        const pCropInfo = panel.querySelector('#ri-panel-crop-info');
+        if (pCropInfo) {
+          const totalDeg = (draft.rot90 + draft.straighten) % 360;
+          pCropInfo.textContent = `${pxW} × ${pxH} px · ${locked ? preset.label : 'Free'}${totalDeg ? ` · ${totalDeg}°` : ''}`;
+        }
+      };
+
+      // Interactive pointer dragging for crop box & 8 handles (desktop mouse + mobile touch)
+      let drag = null;
+
+      const onPointerDown = (e) => {
+        if (e.button !== 0 && e.pointerType !== 'touch') return;
+        const handleEl = e.target.closest('.ri-handle');
+        const mode = handleEl ? handleEl.dataset.h : (e.target.closest('#ri-crop-box') ? 'move' : null);
+        if (!mode) return;
+        e.preventDefault();
+        const dw = canvas.width;
+        const dh = canvas.height;
+        drag = {
+          mode,
+          pointerId: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+          x: draft.crop.x * dw,
+          y: draft.crop.y * dh,
+          w: draft.crop.w * dw,
+          h: draft.crop.h * dh,
+          dw,
+          dh
+        };
+        try { box.setPointerCapture(e.pointerId); } catch (_) {}
+      };
+
+      const onPointerMove = (e) => {
+        if (!drag || e.pointerId !== drag.pointerId) return;
+        e.preventDefault();
+        const dx = e.clientX - drag.startX;
+        const dy = e.clientY - drag.startY;
+        const { dw, dh, mode } = drag;
+        const minPx = 28;
+        const ratio = getLockedRatio(draft);
+
+        let nx = drag.x, ny = drag.y, nw = drag.w, nh = drag.h;
+
+        if (mode === 'move') {
+          nx = Math.max(0, Math.min(dw - nw, drag.x + dx));
+          ny = Math.max(0, Math.min(dh - nh, drag.y + dy));
+        } else if (!ratio) {
+          // Free crop
+          let left = drag.x;
+          let top = drag.y;
+          let right = drag.x + drag.w;
+          let bottom = drag.y + drag.h;
+          if (mode.includes('w')) left = Math.max(0, Math.min(right - minPx, drag.x + dx));
+          if (mode.includes('e')) right = Math.min(dw, Math.max(left + minPx, drag.x + drag.w + dx));
+          if (mode.includes('n')) top = Math.max(0, Math.min(bottom - minPx, drag.y + dy));
+          if (mode.includes('s')) bottom = Math.min(dh, Math.max(top + minPx, drag.y + drag.h + dy));
+          nx = left; ny = top; nw = right - left; nh = bottom - top;
+        } else {
+          // Strictly locked aspect ratio (nw / nh === ratio)
+          const minW = Math.max(minPx, minPx * ratio);
+          const minH = minW / ratio;
+          const right0 = drag.x + drag.w;
+          const bottom0 = drag.y + drag.h;
+
+          if (mode === 'se' || mode === 'sw' || mode === 'ne' || mode === 'nw') {
+            const anchorX = mode.includes('w') ? right0 : drag.x;
+            const anchorY = mode.includes('n') ? bottom0 : drag.y;
+            const signX = mode.includes('w') ? -1 : 1;
+            const signY = mode.includes('n') ? -1 : 1;
+
+            const rawW = drag.w + signX * dx;
+            const rawH = drag.h + signY * dy;
+            let propW = Math.abs(dx) >= Math.abs(dy * ratio) ? rawW : rawH * ratio;
+
+            const maxWByX = signX > 0 ? (dw - anchorX) : anchorX;
+            const maxHByY = signY > 0 ? (dh - anchorY) : anchorY;
+            const maxW = Math.min(maxWByX, maxHByY * ratio);
+
+            nw = Math.max(minW, Math.min(maxW, propW));
+            nh = nw / ratio;
+            if (nh < minH) { nh = minH; nw = nh * ratio; }
+            nx = signX > 0 ? anchorX : anchorX - nw;
+            ny = signY > 0 ? anchorY : anchorY - nh;
+          } else if (mode === 'e' || mode === 'w') {
+            const anchorX = mode === 'w' ? right0 : drag.x;
+            const signX = mode === 'w' ? -1 : 1;
+            const centerY = drag.y + drag.h / 2;
+            const maxWByX = signX > 0 ? (dw - anchorX) : anchorX;
+            const maxW = Math.min(maxWByX, dh * ratio);
+            nw = Math.max(minW, Math.min(maxW, drag.w + signX * dx));
+            nh = nw / ratio;
+            nx = signX > 0 ? anchorX : anchorX - nw;
+            ny = Math.max(0, Math.min(dh - nh, centerY - nh / 2));
+          } else if (mode === 'n' || mode === 's') {
+            const anchorY = mode === 'n' ? bottom0 : drag.y;
+            const signY = mode === 'n' ? -1 : 1;
+            const centerX = drag.x + drag.w / 2;
+            const maxHByY = signY > 0 ? (dh - anchorY) : anchorY;
+            const maxH = Math.min(maxHByY, dw / ratio);
+            nh = Math.max(minH, Math.min(maxH, drag.h + signY * dy));
+            nw = nh * ratio;
+            ny = signY > 0 ? anchorY : anchorY - nh;
+            nx = Math.max(0, Math.min(dw - nw, centerX - nw / 2));
+          }
+        }
+
+        draft.crop = {
+          x: Math.max(0, Math.min(1, nx / dw)),
+          y: Math.max(0, Math.min(1, ny / dh)),
+          w: Math.max(0.02, Math.min(1, nw / dw)),
+          h: Math.max(0.02, Math.min(1, nh / dh))
+        };
+        syncCropOverlay();
+      };
+
+      const onPointerUp = (e) => {
+        if (!drag || e.pointerId !== drag.pointerId) return;
+        drag = null;
+      };
+
+      box.addEventListener('pointerdown', onPointerDown);
+      global.addEventListener('pointermove', onPointerMove, { passive: false });
+      global.addEventListener('pointerup', onPointerUp);
+      global.addEventListener('pointercancel', onPointerUp);
+
+      const onWinResize = () => drawCropCanvas();
+      global.addEventListener('resize', onWinResize);
+      cropCleanup = () => {
+        box.removeEventListener('pointerdown', onPointerDown);
+        global.removeEventListener('pointermove', onPointerMove);
+        global.removeEventListener('pointerup', onPointerUp);
+        global.removeEventListener('pointercancel', onPointerUp);
+        global.removeEventListener('resize', onWinResize);
+      };
+
+      // Ratio preset buttons — clicking an active locked ratio UNCLICKS it back to Free!
+      main.querySelectorAll('[data-ratio]').forEach(btn => btn.addEventListener('click', () => {
+        const picked = btn.dataset.ratio;
+        if (picked !== 'free' && draft.ratioId === picked) {
+          draft.ratioId = 'free';
+          draft.ratioFlipped = false;
+        } else {
+          draft.ratioId = picked;
+          draft.ratioFlipped = false;
+        }
+        const r = getLockedRatio(draft);
+        if (r) draft.crop = fitCenteredCropForRatio(orientedW, orientedH, r);
+        main.querySelectorAll('[data-ratio]').forEach(b => b.classList.toggle('active', b.dataset.ratio === draft.ratioId));
+        main.querySelector('#ri-ratio-flip')?.classList.toggle('hidden', !r || r === 1);
+        syncCropOverlay();
+      }));
+
+      main.querySelector('#ri-ratio-flip')?.addEventListener('click', () => {
+        draft.ratioFlipped = !draft.ratioFlipped;
+        const r = getLockedRatio(draft);
+        if (r) draft.crop = fitCenteredCropForRatio(orientedW, orientedH, r);
+        syncCropOverlay();
+      });
+
+      const applyRotate90 = (delta) => {
+        draft.rot90 = (draft.rot90 + delta + 360) % 360;
+        drawCropCanvas();
+        const r = getLockedRatio(draft);
+        draft.crop = r ? fitCenteredCropForRatio(orientedW, orientedH, r) : { x: 0, y: 0, w: 1, h: 1 };
+        syncCropOverlay();
+      };
+
+      main.querySelector('#ri-rot-l').addEventListener('click', () => applyRotate90(-90));
+      main.querySelector('#ri-rot-r').addEventListener('click', () => applyRotate90(90));
+      main.querySelector('#ri-flip-h').addEventListener('click', e => {
+        draft.flipH = !draft.flipH;
+        e.currentTarget.classList.toggle('active', draft.flipH);
+        drawCropCanvas();
+      });
+      main.querySelector('#ri-flip-v').addEventListener('click', e => {
+        draft.flipV = !draft.flipV;
+        e.currentTarget.classList.toggle('active', draft.flipV);
+        drawCropCanvas();
+      });
+
+      const strSlider = main.querySelector('#ri-straighten');
+      const strValBtn = main.querySelector('#ri-str-reset');
+      strSlider.addEventListener('input', e => {
+        draft.straighten = parseFloat(e.target.value) || 0;
+        strValBtn.textContent = `${draft.straighten > 0 ? `+${draft.straighten}` : draft.straighten}°`;
+        drawCropCanvas();
+      });
+      strValBtn.addEventListener('click', () => {
+        draft.straighten = 0;
+        strSlider.value = '0';
+        strValBtn.textContent = '0°';
+        drawCropCanvas();
+      });
+
+      main.querySelector('#ri-crop-reset').addEventListener('click', () => {
+        draft = defaultEdit();
+        renderStage();
+      });
+      main.querySelector('#ri-crop-cancel').addEventListener('click', cancelCropMode);
+      main.querySelector('#ri-crop-done').addEventListener('click', commitCropMode);
+      main.querySelector('#ri-crop-done-top').addEventListener('click', commitCropMode);
+
+      drawCropCanvas();
+    };
+
+    const renderPanel = () => {
+      const hasFile = !!sourceFile;
+      panel.innerHTML = `
+        <div class="ri-mode-tabs" role="tablist" aria-label="Image edit sections">
+          <button type="button" class="ri-mode-btn ${activeTab === 'crop' ? 'active' : ''}" data-ritab="crop" ${!hasFile ? 'disabled' : ''}>Crop / Rotate</button>
+          <button type="button" class="ri-mode-btn ${activeTab === 'resize' ? 'active' : ''}" data-ritab="resize" ${!hasFile ? 'disabled' : ''}>Resize</button>
+          <button type="button" class="ri-mode-btn ${activeTab === 'filetype' ? 'active' : ''}" data-ritab="filetype" ${!hasFile ? 'disabled' : ''}>File Type</button>
+        </div>
+
+        <div id="ri-tab-crop" class="${activeTab === 'crop' ? '' : 'hidden'}">
+          <div class="ri-panel-card">
+            <div class="ri-panel-title">Crop &amp; Rotate Active</div>
+            <p class="ri-panel-desc" id="ri-panel-crop-info">Adjust the frame, ratio, or angle on the photo.</p>
+            <div class="row-2" style="margin-top:10px;">
+              <button type="button" class="btn btn-secondary btn-sm" id="ri-p-cancel">Cancel</button>
+              <button type="button" class="btn btn-success btn-sm" id="ri-p-done">✓ Done</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="ri-tab-resize" class="${activeTab === 'resize' ? '' : 'hidden'}">
+          <div class="field">
+            <label class="field-label">Reduce Size By (%)</label>
+            <div class="seg-group" id="ri-pct-pills" style="margin-bottom:8px;">
+              <button type="button" class="seg-btn ${resizeKind === 'original' ? 'active' : ''}" data-rpct="0">Original</button>
+              <button type="button" class="seg-btn ${resizeKind === 'percent' && reducePct === 25 ? 'active' : ''}" data-rpct="25">25%</button>
+              <button type="button" class="seg-btn ${resizeKind === 'percent' && reducePct === 50 ? 'active' : ''}" data-rpct="50">50%</button>
+              <button type="button" class="seg-btn ${resizeKind === 'percent' && reducePct === 75 ? 'active' : ''}" data-rpct="75">75%</button>
+            </div>
+            <div class="ri-custom-pct-row">
+              <span class="ri-inline-lbl">Custom %</span>
+              <input type="number" class="input" id="ri-custom-pct" min="1" max="95" placeholder="e.g. 40" value="${resizeKind === 'percent' && ![25, 50, 75].includes(reducePct) && reducePct > 0 ? reducePct : ''}">
+              <span class="ri-unit-tag">% smaller</span>
+            </div>
+          </div>
+
+          <div class="ri-or-divider"><span>OR</span></div>
+
+          <div class="field">
+            <label class="field-label" for="ri-target-val">Desired Size (Less than)</label>
+            <div class="ri-target-row">
+              <span class="ri-inline-lbl">&lt;</span>
+              <input type="number" class="input" id="ri-target-val" min="1" step="any" placeholder="e.g. 100" value="${resizeKind === 'target' ? escapeHtml(targetVal) : ''}">
+              <select class="select ri-unit-select" id="ri-target-unit" aria-label="Size unit">
+                <option value="KB" ${targetUnit === 'KB' ? 'selected' : ''}>KB</option>
+                <option value="MB" ${targetUnit === 'MB' ? 'selected' : ''}>MB</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="ri-resize-hint" id="ri-resize-hint"></div>
+        </div>
+
+        <div id="ri-tab-filetype" class="${activeTab === 'filetype' ? '' : 'hidden'}">
+          <div class="field">
+            <label class="field-label">
+              <span>Output File Type</span>
+              ${hasFile ? `<span class="fmt-chip">Uploaded: ${uploadedFmt.toUpperCase()}</span>` : ''}
+            </label>
+            <div class="ri-fmt-grid" id="ri-fmt-grid">
+              ${FORMAT_OPTIONS.map(f => `
+                <button type="button" class="ri-fmt-btn ${outputFmt === f.id ? 'active' : ''}" data-rfmt="${f.id}">
+                  ${f.label}
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+
+        <button type="button" class="btn btn-primary btn-lg btn-block" id="ri-download" ${!hasFile || cropMode ? 'disabled' : ''}>
+          Download Image
+        </button>
+      `;
+
+      // Mode switch buttons
+      panel.querySelectorAll('[data-ritab]').forEach(btn => btn.addEventListener('click', () => {
+        if (!sourceFile) return;
+        const next = btn.dataset.ritab;
+        if (next === 'crop') {
+          if (!cropMode) enterCropMode();
+          return;
+        }
+        if (cropMode) {
+          // Commit edits smoothly if user switches away after adjusting crop
+          committed = cloneEdit(draft);
+          cropMode = false;
+          cropCleanup?.();
+          cropCleanup = null;
+          activeTab = next;
+          renderPanel();
+          renderStage();
+          scheduleEstimate(true);
+          return;
+        }
+        activeTab = next;
+        renderPanel();
+        if (lastResult) renderEstimateStrip(false);
+      }));
+
+      panel.querySelector('#ri-p-cancel')?.addEventListener('click', cancelCropMode);
+      panel.querySelector('#ri-p-done')?.addEventListener('click', commitCropMode);
+
+      // Percentage presets
+      panel.querySelectorAll('[data-rpct]').forEach(btn => btn.addEventListener('click', () => {
+        const val = parseInt(btn.dataset.rpct, 10) || 0;
+        if (val === 0) {
+          resizeKind = 'original';
+          reducePct = 0;
+        } else {
+          resizeKind = 'percent';
+          reducePct = val;
+        }
+        targetVal = '';
+        panel.querySelector('#ri-custom-pct').value = '';
+        panel.querySelector('#ri-target-val').value = '';
+        panel.querySelectorAll('[data-rpct]').forEach(b => b.classList.toggle('active', parseInt(b.dataset.rpct, 10) === val));
+        scheduleEstimate();
+      }));
+
+      // Custom % box
+      panel.querySelector('#ri-custom-pct')?.addEventListener('input', e => {
+        const raw = parseFloat(e.target.value);
+        panel.querySelector('#ri-target-val').value = '';
+        targetVal = '';
+        if (Number.isFinite(raw) && raw > 0) {
+          resizeKind = 'percent';
+          reducePct = Math.min(95, Math.max(1, raw));
+          panel.querySelectorAll('[data-rpct]').forEach(b => b.classList.remove('active'));
+        } else {
+          resizeKind = 'original';
+          reducePct = 0;
+          panel.querySelectorAll('[data-rpct]').forEach(b => b.classList.toggle('active', b.dataset.rpct === '0'));
+        }
+        scheduleEstimate();
+      });
+
+      // Target < KB/MB box
+      const onTargetChange = () => {
+        const v = panel.querySelector('#ri-target-val').value.trim();
+        targetUnit = panel.querySelector('#ri-target-unit').value;
+        targetVal = v;
+        const num = parseFloat(v);
+        if (Number.isFinite(num) && num > 0) {
+          resizeKind = 'target';
+          reducePct = 0;
+          panel.querySelector('#ri-custom-pct').value = '';
+          panel.querySelectorAll('[data-rpct]').forEach(b => b.classList.remove('active'));
+        } else if (resizeKind === 'target') {
+          resizeKind = 'original';
+          panel.querySelectorAll('[data-rpct]').forEach(b => b.classList.toggle('active', b.dataset.rpct === '0'));
+        }
+        scheduleEstimate();
+      };
+      panel.querySelector('#ri-target-val')?.addEventListener('input', onTargetChange);
+      panel.querySelector('#ri-target-unit')?.addEventListener('change', onTargetChange);
+
+      // File type pills
+      panel.querySelectorAll('[data-rfmt]').forEach(btn => btn.addEventListener('click', () => {
+        outputFmt = btn.dataset.rfmt;
+        panel.querySelectorAll('[data-rfmt]').forEach(b => b.classList.toggle('active', b.dataset.rfmt === outputFmt));
+        scheduleEstimate(true);
+      }));
+
+      // Download button
+      panel.querySelector('#ri-download')?.addEventListener('click', async () => {
+        if (!sourceFile) return;
+        const dlBtn = panel.querySelector('#ri-download');
+        dlBtn.disabled = true;
+        try {
+          if (!lastResult) {
+            workingCanvas = buildWorkingCanvas(committed);
+            lastResult = await conv.optimizeCanvasMaxQuality(workingCanvas, {
+              format: outputFmt,
+              targetBytes: getTargetBytes()
+            });
+          }
+          const outName = FCPro.utils.buildOutputName(sourceFile.name, lastResult.ext, { suffix: '_resized' });
+          downloadBlob(lastResult.blob, outName);
+          showToast(`Downloaded ${outName} (${formatBytes(lastResult.blob.size)})`, 'success', 2600);
+          ui.renderResultsCenter(results, {
+            headline: 'Image Ready',
+            defaultSuffix: '_resized',
+            outputs: [{
+              originalName: sourceFile.name,
+              ext: lastResult.ext,
+              blob: lastResult.blob,
+              originalSize: sourceFile.size,
+              note: `${lastResult.width}×${lastResult.height} · ${lastResult.qualityScore}% ${lastResult.qualityLabel}`
+            }],
+            onChainTool
+          });
+        } catch (err) {
+          showToast(err.message || 'Export failed.', 'error');
+        } finally {
+          dlBtn.disabled = false;
+        }
+      });
+    };
+
+    const resetTool = () => {
+      estSeq++;
+      clearTimeout(estTimer);
+      cropCleanup?.(); cropCleanup = null;
+      if (lastPreviewUrl) { try { URL.revokeObjectURL(lastPreviewUrl); } catch (_) {} lastPreviewUrl = null; }
+      sourceFile = null;
+      sourceImg = null;
+      workingCanvas = null;
+      workingBaseBytes = 0;
+      lastResult = null;
+      cropMode = false;
+      activeTab = 'resize';
+      committed = defaultEdit();
+      draft = defaultEdit();
+      resizeKind = 'original';
+      reducePct = 0;
+      targetVal = '';
+      targetUnit = 'KB';
+      results.innerHTML = '';
+      renderPanel();
+      renderStage();
+    };
+
+    const loadFile = async (file) => {
+      if (!file || !isImageType(detectFileType(file))) {
+        showToast('Please select an image file.', 'warning');
+        return;
+      }
+      try {
+        const img = await conv.loadImage(file);
+        sourceFile = file;
+        sourceImg = img;
+        uploadedFmt = detectUploadedFmt(file);
+        outputFmt = uploadedFmt;
+        committed = defaultEdit();
+        draft = defaultEdit();
+        cropMode = false;
+        activeTab = 'resize';
+        resizeKind = 'original';
+        reducePct = 0;
+        targetVal = '';
+        targetUnit = 'KB';
+        lastResult = null;
+        results.innerHTML = '';
+        renderPanel();
+        renderStage();
+        scheduleEstimate(true);
+      } catch (err) {
+        showToast(err.message || 'Could not open image.', 'error');
+      }
+    };
+
+    renderPanel();
+    renderStage();
+    if (initialFiles.length) loadFile(initialFiles[0]);
+
+    return () => {
+      estSeq++;
+      clearTimeout(estTimer);
+      cropCleanup?.();
+      if (lastPreviewUrl) { try { URL.revokeObjectURL(lastPreviewUrl); } catch (_) {} }
+    };
+  }
+
   FCPro.convertTools = {
     'docx-to-pdf':        mountDocxToPdf,
     'excel-to-pdf':       mountExcelToPdf,
     'text-to-pdf':        mountTextToPdf,
     'image-converter':    mountImageConverter,
     'image-compressor':   mountImageCompressor,
+    'resize-image':       mountResizeImage,
     'data-converter':     mountDataConverter,
     'markdown-converter': mountMarkdownConverter,
     'zip-utility':        mountZipUtility

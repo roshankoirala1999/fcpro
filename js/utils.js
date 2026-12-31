@@ -89,6 +89,7 @@
     if (mime === 'image/jpeg' || ext === 'jpg' || ext === 'jpeg') return 'jpeg';
     if (mime === 'image/png' || ext === 'png') return 'png';
     if (mime === 'image/webp' || ext === 'webp') return 'webp';
+    if (mime === 'image/avif' || ext === 'avif') return 'avif';
     if (mime === 'image/gif' || ext === 'gif') return 'gif';
     if (mime === 'image/bmp' || ext === 'bmp') return 'bmp';
     if (mime === 'image/svg+xml' || ext === 'svg') return 'svg';
@@ -105,7 +106,7 @@
   }
 
   function isImageType(t) {
-    return ['jpeg', 'jpg', 'png', 'webp', 'gif', 'bmp', 'svg', 'ico'].includes(t);
+    return ['jpeg', 'jpg', 'png', 'webp', 'avif', 'gif', 'bmp', 'svg', 'ico'].includes(t);
   }
 
   function hexToRgb01(hex) {

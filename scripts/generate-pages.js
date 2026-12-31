@@ -61,6 +61,9 @@ function getToolScripts(toolId, base) {
   } else if (toolId === 'write-pdf') {
     cdns.push(CDN.pdfLib, CDN.pdfJs, CDN.jszip, CDN.mammoth, CDN.marked, CDN.docx);
     locals.push('js/pdf-engine.js', 'js/ui-widgets.js', 'js/tools-writer.js', 'js/app.js');
+  } else if (toolId === 'resize-image') {
+    cdns.push(CDN.jszip);
+    locals.push('js/pdf-engine.js', 'js/converters.js', 'js/ui-widgets.js', 'js/tools-convert.js', 'js/app.js');
   } else if (CONVERT_TOOL_IDS.has(toolId)) {
     cdns.push(CDN.pdfLib, CDN.pdfJs, CDN.jszip, CDN.sortable, CDN.mammoth, CDN.xlsx, CDN.marked, CDN.docx);
     locals.push('js/pdf-engine.js', 'js/converters.js', 'js/ui-widgets.js', 'js/tools-convert.js', 'js/app.js');
@@ -277,7 +280,7 @@ function renderSharedModals() {
         <div class="dev-hero">
           <div class="dev-avatar" aria-hidden="true">RK</div>
           <div>
-            <div class="dev-credit">Designed &amp; engineered by <strong>Roshan Koirala</strong></div>
+            <div class="dev-credit">Designed &amp; engineered by <strong>RK</strong></div>
             <div class="dev-tagline">Toolkit Pro · Independent Client-Side Suite</div>
           </div>
         </div>
@@ -308,7 +311,7 @@ function buildHomeHtml() {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Toolkit Pro — PDF &amp; File Studio</title>
-  <meta name="description" content="Toolkit Pro by Roshan Koirala — fast, colorful, minimalist browser-based PDF editor, smart compressor, converters, AD/BS date converter, and financial calculator.">
+  <meta name="description" content="Toolkit Pro by RK — fast, colorful, minimalist browser-based PDF editor, smart compressor, converters, AD/BS date converter, and financial calculator.">
   <meta name="theme-color" content="#ff4757">
   <link rel="icon" type="image/svg+xml" href="${FAVICON}">
   ${THEME_INIT_SCRIPT}

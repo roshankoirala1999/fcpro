@@ -170,9 +170,10 @@
           <button class="btn btn-secondary btn-xs" data-chain="pdf-to-images">To Images</button>
           <button class="btn btn-secondary btn-xs" data-chain="pdf-to-text">To Text</button>
         ` : `
+          <button class="btn btn-secondary btn-xs" data-chain="resize-image">Resize &amp; Crop</button>
           <button class="btn btn-secondary btn-xs" data-chain="image-compressor">Compress</button>
           <button class="btn btn-secondary btn-xs" data-chain="images-to-pdf">To PDF</button>
-          <button class="btn btn-secondary btn-xs" data-chain="image-converter">Resize / Convert</button>
+          <button class="btn btn-secondary btn-xs" data-chain="image-converter">Convert</button>
         `}
       </div>
       ` : ''}

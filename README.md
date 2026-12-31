@@ -1,6 +1,6 @@
 # Toolkit Pro — Complete PDF Editor & Universal File Suite
 
-A fast, colorful, **100% client-side** PDF editor, universal file converter, and everyday utility suite built by **Roshan Koirala**. Every operation runs directly inside your browser—**your files are never uploaded to any server**.
+A fast, colorful, **100% client-side** PDF editor, universal file converter, and everyday utility suite built by **RK**. Every operation runs directly inside your browser—**your files are never uploaded to any server**.
 
 Works smoothly on **GitHub Pages, Netlify, any web host, or directly on your PC** (even by opening `index.html` locally with an internet connection for CDN engines).
 
@@ -57,7 +57,7 @@ Works smoothly on **GitHub Pages, Netlify, any web host, or directly on your PC*
 ---
 
 ## Settings, Download Center & Ergonomics
-- **Settings Menu (Top-Right)** — Unified gear menu housing **Day / Night Mode**, **User Manual (PDF)** download, **Animations** toggle, **Privacy Policy & Disclaimer**, **Suggestion** (sends your message directly to WhatsApp), and the **Developer** card (`Roshan Koirala` · WhatsApp `@roshankoirala`).
+- **Settings Menu (Top-Right)** — Unified gear menu housing **Day / Night Mode**, **User Manual (PDF)** download, **Animations** toggle, **Privacy Policy & Disclaimer**, **Suggestion** (sends your message directly to WhatsApp), and the **Developer** card (`RK` · WhatsApp `@roshankoirala`).
 - **Live Rename & Batch ZIP** — Customize output prefix/suffix/filename dynamically or download multi-file batches as a ZIP.
 - **Built-in Preview Modal** — Inspect multi-page PDFs, images, and text before saving.
 - **Workflow Chaining** — Send any finished PDF/image straight into another tool (Compress, Split, Edit, Sign, Watermark, Crop, Rotate, Page Numbers, To Images, To Text) without re-uploading.

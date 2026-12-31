@@ -302,6 +302,255 @@
   }
 
   /**
+   * Light perceptual color quantization on a canvas copy so lossless PNG DEFLATE
+   * achieves dramatically smaller sizes while looking virtually identical.
+   */
+  function quantizeCanvasForPng(srcCanvas, levels = 48) {
+    const c = document.createElement('canvas');
+    c.width = srcCanvas.width;
+    c.height = srcCanvas.height;
+    const ctx = c.getContext('2d');
+    ctx.drawImage(srcCanvas, 0, 0);
+    const imgData = ctx.getImageData(0, 0, c.width, c.height);
+    const d = imgData.data;
+    const step = 255 / Math.max(2, levels - 1);
+    for (let i = 0; i < d.length; i += 4) {
+      d[i]     = Math.round(Math.round(d[i] / step) * step);
+      d[i + 1] = Math.round(Math.round(d[i + 1] / step) * step);
+      d[i + 2] = Math.round(Math.round(d[i + 2] / step) * step);
+    }
+    ctx.putImageData(imgData, 0, 0);
+    return c;
+  }
+
+  /**
+   * High-precision Max-Quality Image Optimizer for Resize Image studio:
+   * - Operates directly on a cropped/rotated source canvas so estimates & exports stay 100% identical.
+   * - Uses progressive multi-step high-quality downscaling (no blurry single-pass shrinks).
+   * - Stage 1: keeps 100% resolution and binary-searches the HIGHEST quality in [0.74, 0.95] that fits targetBytes.
+   * - Stage 2: jointly optimizes resolution + high quality [0.80, 0.95] to maximize crispness & fill budget cleanly.
+   * - Stage 3: ultra-compact fallback so strict portal limits (e.g. < 20 KB) are still reliably satisfied.
+   * - PNG uses lossless first, then light perceptual quantization, then progressive downscaling.
+   */
+  async function optimizeCanvasMaxQuality(sourceCanvas, options = {}) {
+    const {
+      format = 'jpg',       // 'jpg' | 'jpeg' | 'png' | 'webp' | 'avif' | 'bmp'
+      targetBytes = 0,      // 0 = full quality / no size cap
+      bgColor = '#FFFFFF'
+    } = options;
+
+    const srcW = Math.max(1, sourceCanvas.width);
+    const srcH = Math.max(1, sourceCanvas.height);
+
+    const reqFmt = String(format || 'jpg').toLowerCase();
+    let outFmt = reqFmt;
+    if (outFmt === 'avif' && !(await supportsAvif())) outFmt = 'webp';
+    const ext = reqFmt === 'jpeg' ? 'jpeg' : (outFmt === 'jpeg' ? 'jpg' : outFmt);
+    const opaqueOut = outFmt === 'jpg' || outFmt === 'jpeg' || outFmt === 'bmp';
+    const mime = (outFmt === 'jpg' || outFmt === 'jpeg') ? 'image/jpeg' : `image/${outFmt}`;
+
+    const prepareCanvas = (scale = 1) => {
+      const tw = Math.max(1, Math.round(srcW * scale));
+      const th = Math.max(1, Math.round(srcH * scale));
+      if (tw === srcW && th === srcH && !opaqueOut) return sourceCanvas;
+      if (tw === srcW && th === srcH && opaqueOut) {
+        const c = document.createElement('canvas');
+        c.width = tw; c.height = th;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = bgColor;
+        ctx.fillRect(0, 0, tw, th);
+        ctx.drawImage(sourceCanvas, 0, 0);
+        return c;
+      }
+      return FCPro.pdfEngine.progressiveResizeCanvas(sourceCanvas, tw, th, {
+        background: opaqueOut ? bgColor : 'transparent'
+      });
+    };
+
+    const encodeCanvas = async (canvas, quality = 0.94) => {
+      if (outFmt === 'bmp') return canvasToBmpBlob(canvas);
+      return new Promise((resolve, reject) => {
+        canvas.toBlob(
+          b => (b ? resolve(b) : reject(new Error('Image encoding failed.'))),
+          mime,
+          outFmt === 'png' ? undefined : quality
+        );
+      });
+    };
+
+    const qualityLabelFor = (score) => {
+      if (score >= 92) return 'Max Quality';
+      if (score >= 82) return 'High Quality';
+      if (score >= 68) return 'Balanced';
+      return 'Compact';
+    };
+
+    const makeResult = (blob, width, height, qualityUsed, scaleUsed, isLossless = false) => {
+      const rawScore = isLossless
+        ? Math.round(100 * (0.68 + 0.32 * Math.min(1, scaleUsed)))
+        : Math.round(qualityUsed * 100 * (0.76 + 0.24 * Math.min(1, scaleUsed)));
+      const qualityScore = Math.max(35, Math.min(100, rawScore));
+      return {
+        blob,
+        ext,
+        mime,
+        width,
+        height,
+        qualityUsed,
+        scaleUsed,
+        qualityScore,
+        qualityLabel: qualityLabelFor(qualityScore)
+      };
+    };
+
+    const fullCanvas = prepareCanvas(1);
+
+    // No byte limit: export full resolution at maximum crisp quality
+    if (!targetBytes || targetBytes <= 0) {
+      const q = outFmt === 'png' || outFmt === 'bmp' ? 1 : 0.94;
+      const blob = await encodeCanvas(fullCanvas, q);
+      return makeResult(blob, srcW, srcH, q, 1, outFmt === 'png' || outFmt === 'bmp');
+    }
+
+    // ---- BMP target-size solver ----
+    if (outFmt === 'bmp') {
+      const fullBlob = await encodeCanvas(fullCanvas, 1);
+      if (fullBlob.size <= targetBytes) return makeResult(fullBlob, srcW, srcH, 1, 1, true);
+      let lo = 0.08;
+      let hi = Math.min(0.98, Math.sqrt(targetBytes / fullBlob.size) * 1.05);
+      let best = null;
+      for (let i = 0; i < 6; i++) {
+        const mid = (lo + hi) / 2;
+        const c = prepareCanvas(mid);
+        const b = await encodeCanvas(c, 1);
+        if (b.size <= targetBytes) { best = makeResult(b, c.width, c.height, 1, mid, true); lo = mid; }
+        else hi = mid;
+      }
+      if (best) return best;
+      const minC = prepareCanvas(lo);
+      return makeResult(await encodeCanvas(minC, 1), minC.width, minC.height, 1, lo, true);
+    }
+
+    // ---- PNG target-size solver (lossless -> gentle quantization -> progressive scale) ----
+    if (outFmt === 'png') {
+      const fullBlob = await encodeCanvas(fullCanvas, 1);
+      if (fullBlob.size <= targetBytes) return makeResult(fullBlob, srcW, srcH, 1, 1, true);
+
+      for (const levels of [48, 32]) {
+        const qCanvas = quantizeCanvasForPng(fullCanvas, levels);
+        const qBlob = await encodeCanvas(qCanvas, 1);
+        if (qBlob.size <= targetBytes) {
+          return makeResult(qBlob, srcW, srcH, levels === 48 ? 0.94 : 0.88, 1, false);
+        }
+      }
+
+      let lo = Math.max(0.08, 48 / Math.max(srcW, srcH));
+      let hi = 0.95;
+      let best = null;
+      for (let i = 0; i < 7; i++) {
+        const mid = (lo + hi) / 2;
+        const c = prepareCanvas(mid);
+        let b = await encodeCanvas(c, 1);
+        let qEff = 0.96;
+        if (b.size > targetBytes) {
+          const qc = quantizeCanvasForPng(c, 40);
+          const qb = await encodeCanvas(qc, 1);
+          if (qb.size < b.size) { b = qb; qEff = 0.90; }
+        }
+        if (b.size <= targetBytes) {
+          best = makeResult(b, c.width, c.height, qEff, mid, false);
+          lo = mid;
+        } else {
+          hi = mid;
+        }
+      }
+      if (best) return best;
+      const minC = quantizeCanvasForPng(prepareCanvas(lo), 24);
+      return makeResult(await encodeCanvas(minC, 1), minC.width, minC.height, 0.78, lo, false);
+    }
+
+    // ---- Lossy formats (JPG / JPEG / WEBP / AVIF): 2-Stage Perceptual Quality-First Search ----
+    const maxQBlob = await encodeCanvas(fullCanvas, 0.95);
+    if (maxQBlob.size <= targetBytes) {
+      return makeResult(maxQBlob, srcW, srcH, 0.95, 1, false);
+    }
+
+    const highFloorBlob = await encodeCanvas(fullCanvas, 0.74);
+    if (highFloorBlob.size <= targetBytes) {
+      let lo = 0.74;
+      let hi = 0.95;
+      let best = makeResult(highFloorBlob, srcW, srcH, 0.74, 1, false);
+      for (let i = 0; i < 7; i++) {
+        const mid = (lo + hi) / 2;
+        const b = await encodeCanvas(fullCanvas, mid);
+        if (b.size <= targetBytes) {
+          best = makeResult(b, srcW, srcH, mid, 1, false);
+          lo = mid;
+        } else {
+          hi = mid;
+        }
+      }
+      return best;
+    }
+
+    const minScale = Math.max(0.10, 48 / Math.max(srcW, srcH));
+    let sLo = minScale;
+    let sHi = 0.96;
+    let bestScale = 0;
+    let bestScaledCanvas = null;
+    let bestScaledBlob = null;
+
+    for (let i = 0; i < 7; i++) {
+      const mid = (sLo + sHi) / 2;
+      const c = prepareCanvas(mid);
+      const b = await encodeCanvas(c, 0.80);
+      if (b.size <= targetBytes) {
+        bestScale = mid;
+        bestScaledCanvas = c;
+        bestScaledBlob = b;
+        sLo = mid;
+      } else {
+        sHi = mid;
+      }
+    }
+
+    if (bestScaledCanvas && bestScaledBlob) {
+      let qLo = 0.80;
+      let qHi = 0.95;
+      let best = makeResult(bestScaledBlob, bestScaledCanvas.width, bestScaledCanvas.height, 0.80, bestScale, false);
+      for (let i = 0; i < 5; i++) {
+        const mid = (qLo + qHi) / 2;
+        const b = await encodeCanvas(bestScaledCanvas, mid);
+        if (b.size <= targetBytes) {
+          best = makeResult(b, bestScaledCanvas.width, bestScaledCanvas.height, mid, bestScale, false);
+          qLo = mid;
+        } else {
+          qHi = mid;
+        }
+      }
+      return best;
+    }
+
+    const tinyCanvas = prepareCanvas(minScale);
+    let qLo = 0.35;
+    let qHi = 0.78;
+    let best = null;
+    for (let i = 0; i < 6; i++) {
+      const mid = (qLo + qHi) / 2;
+      const b = await encodeCanvas(tinyCanvas, mid);
+      if (b.size <= targetBytes) {
+        best = makeResult(b, tinyCanvas.width, tinyCanvas.height, mid, minScale, false);
+        qLo = mid;
+      } else {
+        qHi = mid;
+      }
+    }
+    if (best) return best;
+    const floorBlob = await encodeCanvas(tinyCanvas, 0.35);
+    return makeResult(floorBlob, tinyCanvas.width, tinyCanvas.height, 0.35, minScale, false);
+  }
+
+  /**
    * DOCX -> PDF (uses mammoth.js -> semantic HTML -> crisp vector PDF)
    */
   async function docxToPdf(file, options = {}) {
@@ -568,8 +817,10 @@
   }
 
   FCPro.converters = {
+    loadImage,
     convertImage,
     compressImageSmart,
+    optimizeCanvasMaxQuality,
     docxToPdf,
     spreadsheetToPdf,
     textOrMarkupToPdf,
