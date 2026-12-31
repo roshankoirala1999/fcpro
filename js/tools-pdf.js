@@ -2632,17 +2632,72 @@
   }
 
   /* ----------------------------------------------------------------------
-     12. PDF TO WORD & PDF TO TEXT (Instant Live Preview + Live Search!)
+     12. PDF TO WORD & PDF TO TEXT (Layout-Preserving Preview + Live Search!)
      ---------------------------------------------------------------------- */
   function mountPdfExtract(root, { isDocx = false, initialFiles = [], onChainTool }) {
     const { main, panel, progress, results } = makeTwoCol(root);
-    let sourceFile = null, cachedPages = null, fmt = 'txt', searchQuery = '';
+    let sourceFile = null, cachedPages = null, fmt = 'txt', docxMode = 'layout', searchQuery = '';
+
+    const DOCX_MODE_NOTES = {
+      layout: 'Preserves tables, borders, shading, headings & bold/italic as editable Word elements.',
+      hybrid: 'Editable headings & tables + crisp snapshots for complex math/formula cells.',
+      text:   'Lightweight plain-text Word document without tables or formatting.'
+    };
 
     const highlightMatches = (str, q) => {
       const esc = escapeHtml(str);
       if (!q) return esc;
       const re = new RegExp(`(${q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
       return esc.replace(re, '<mark class="ex-mark">$1</mark>');
+    };
+
+    const renderRunsHtml = (runs, q) => {
+      if (!runs || !runs.length) return '';
+      return runs.map(r => {
+        let html = highlightMatches(r.text, q);
+        if (r.bold) html = `<strong>${html}</strong>`;
+        if (r.italic) html = `<em>${html}</em>`;
+        if (r.color) html = `<span style="color:#${escapeHtml(r.color)};">${html}</span>`;
+        return html;
+      }).join('');
+    };
+
+    const renderRichPageHtml = (p, q, includeHdr) => {
+      const parts = [];
+      if (includeHdr) parts.push(`<div class="docx-pv-page-hdr">Page ${p.pageNumber}</div>`);
+      const blocks = p.blocks || [];
+      if (!blocks.length) {
+        parts.push('<p style="color:var(--text-tertiary);font-style:italic;">(Empty page)</p>');
+        return parts.join('');
+      }
+      for (const blk of blocks) {
+        if (blk.type === 'paragraph') {
+          const alignStyle = blk.align && blk.align !== 'left' ? `text-align:${blk.align};` : '';
+          const inner = renderRunsHtml(blk.runs, q);
+          if (blk.heading === 1) parts.push(`<h2 class="docx-pv-h1" style="${alignStyle}">${inner}</h2>`);
+          else if (blk.heading === 2) parts.push(`<h3 class="docx-pv-h2" style="${alignStyle}">${inner}</h3>`);
+          else parts.push(`<p class="docx-pv-p" style="${alignStyle}">${inner}</p>`);
+        } else if (blk.type === 'table') {
+          const rowsHtml = blk.rows.map((row, rIdx) => {
+            const isHdr = rIdx === 0 && row.cells.some(c => c.bgHex || (c.lines.length && c.lines.every(l => l.allBold)));
+            const tag = isHdr ? 'th' : 'td';
+            const cellsHtml = row.cells.map(cell => {
+              const spanAttr = cell.colSpan > 1 ? ` colspan="${cell.colSpan}"` : '';
+              const bgStyle = cell.bgHex ? `background:#${escapeHtml(cell.bgHex)};color:#0f172a;` : '';
+              let bodyHtml = '';
+              if (docxMode === 'hybrid' && cell.formulaDataUrl) {
+                bodyHtml = `<img class="docx-pv-formula-img" src="${cell.formulaDataUrl}" alt="Formula">`;
+              } else if (cell.lines && cell.lines.length) {
+                bodyHtml = cell.lines.map(l => `<div>${renderRunsHtml(l.runs, q)}</div>`).join('');
+              }
+              return `<${tag}${spanAttr} style="${bgStyle}">${bodyHtml}</${tag}>`;
+            }).join('');
+            return `<tr>${cellsHtml}</tr>`;
+          }).join('');
+          parts.push(`<div class="docx-pv-tbl-wrap"><table class="docx-pv-table"><tbody>${rowsHtml}</tbody></table></div>`);
+        }
+      }
+      return parts.join('');
     };
 
     const renderLiveOutput = () => {
@@ -2652,13 +2707,21 @@
       const wordCount = fullText.trim() ? fullText.trim().split(/\s+/).length : 0;
       const q = searchQuery.trim();
       const matchCount = q ? (fullText.match(new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi')) || []).length : 0;
+      const totalTables = cachedPages.reduce((s, p) => s + (p.tableCount || 0), 0);
+      const totalFormulas = cachedPages.reduce((s, p) => s + (p.formulaCellCount || 0), 0);
 
       const statsEl = main.querySelector('#ex-stats');
-      if (statsEl) statsEl.textContent = `${wordCount.toLocaleString()} words${q ? ` · ${matchCount} match${matchCount === 1 ? '' : 'es'}` : ''}`;
+      if (statsEl) {
+        const extra = [];
+        if (isDocx && docxMode !== 'text' && totalTables > 0) extra.push(`${totalTables} table${totalTables > 1 ? 's' : ''}`);
+        if (isDocx && docxMode === 'hybrid' && totalFormulas > 0) extra.push(`${totalFormulas} formula cell${totalFormulas > 1 ? 's' : ''}`);
+        if (q) extra.push(`${matchCount} match${matchCount === 1 ? '' : 'es'}`);
+        statsEl.textContent = `${wordCount.toLocaleString()} words${extra.length ? ' · ' + extra.join(' · ') : ''}`;
+      }
 
       if (isDocx) {
         const hdrs = panel.querySelector('#ex-hdrs')?.checked;
-        box.innerHTML = `<div class="md-preview">${cachedPages.map(p => `${hdrs ? `<h3>Page ${p.pageNumber}</h3>` : ''}${p.lines.map(l => `<p>${highlightMatches(l, q)}</p>`).join('')}`).join('<hr style="border:none;border-top:1px solid var(--border-light);margin:14px 0;">')}</div>`;
+        box.innerHTML = `<div class="md-preview docx-pv-sheet">${cachedPages.map(p => renderRichPageHtml(p, q, hdrs)).join('<hr class="docx-pv-sep">')}</div>`;
       } else {
         const formatted = pdf.formatExtractedPages(cachedPages, fmt);
         const filtered = q ? formatted.content.split('\n').filter(ln => ln.toLowerCase().includes(q.toLowerCase())).join('\n') : formatted.content;
@@ -2680,7 +2743,10 @@
       const box = main.querySelector('#ex-preview');
       if (box) box.innerHTML = '<div style="display:flex;justify-content:center;padding:48px;"><div class="spinner dark"></div></div>';
       try {
-        cachedPages = await pdf.extractTextFromPdf(sourceFile, { pageRange: panel.querySelector('#ex-pages').value || 'all' });
+        const pageRange = panel.querySelector('#ex-pages').value || 'all';
+        cachedPages = isDocx
+          ? await pdf.extractStructuredPdfPages(sourceFile, { pageRange, mode: docxMode })
+          : await pdf.extractTextFromPdf(sourceFile, { pageRange });
         renderLiveOutput();
       } catch (err) {
         if (box) box.innerHTML = `<div class="layer-empty">${escapeHtml(err.message)}</div>`;
@@ -2709,6 +2775,15 @@
     const renderEmpty = () => ui.renderDropZone(main, { title: 'Drop a PDF', desc: isDocx ? 'DOCX' : 'TXT · MD · JSON · CSV', accept: '.pdf', id: 'ex-drop' }, f => loadFile(f[0]));
 
     panel.innerHTML = isDocx ? `
+      <div class="field">
+        <label class="field-label">Conversion Mode</label>
+        <div class="seg-group" id="ex-docx-modes">
+          <button type="button" class="seg-btn active" data-dmode="layout">Smart Layout</button>
+          <button type="button" class="seg-btn" data-dmode="hybrid">Visual Hybrid</button>
+          <button type="button" class="seg-btn" data-dmode="text">Plain Text</button>
+        </div>
+        <div class="docx-mode-note" id="ex-mode-note">${DOCX_MODE_NOTES.layout}</div>
+      </div>
       <details class="tool-settings">
         <summary>⚙ Settings</summary>
         <div class="tool-settings-body">
@@ -2735,6 +2810,14 @@
       <button type="button" class="btn btn-primary btn-lg btn-block" id="ex-run" disabled>Download File</button>
     `;
 
+    panel.querySelectorAll('[data-dmode]').forEach(b => b.addEventListener('click', () => {
+      panel.querySelectorAll('[data-dmode]').forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+      docxMode = b.dataset.dmode;
+      const noteEl = panel.querySelector('#ex-mode-note');
+      if (noteEl) noteEl.textContent = DOCX_MODE_NOTES[docxMode] || '';
+      if (sourceFile) extractLive();
+    }));
     panel.querySelectorAll('[data-exf]').forEach(b => b.addEventListener('click', () => {
       panel.querySelectorAll('[data-exf]').forEach(x => x.classList.remove('active'));
       b.classList.add('active'); fmt = b.dataset.exf; renderLiveOutput();
@@ -2748,9 +2831,20 @@
       const tracker = ui.createProgressTracker(progress);
       try {
         if (isDocx) {
-          const { blob, ext, pagesData } = await pdf.pdfToDocx(sourceFile, { pageRange: panel.querySelector('#ex-pages').value, includePageHeaders: panel.querySelector('#ex-hdrs').checked }, (c, t, m) => tracker.update(c, t, m));
+          const { blob, ext, pagesData } = await pdf.pdfToDocx(sourceFile, {
+            pageRange: panel.querySelector('#ex-pages').value,
+            includePageHeaders: panel.querySelector('#ex-hdrs').checked,
+            mode: docxMode,
+            precomputedPages: cachedPages
+          }, (c, t, m) => tracker.update(c, t, m));
           tracker.done('Done'); setTimeout(() => tracker.remove(), 600);
-          ui.renderResultsCenter(results, { headline: 'Word Ready', outputs: [{ originalName: sourceFile.name, ext, blob, note: `${pagesData.length}p` }], onChainTool });
+          const totalTables = pagesData.reduce((s, p) => s + (p.tableCount || 0), 0);
+          const modeLbl = docxMode === 'hybrid' ? 'Visual Hybrid' : docxMode === 'text' ? 'Plain Text' : 'Smart Layout';
+          ui.renderResultsCenter(results, {
+            headline: 'Word Ready',
+            outputs: [{ originalName: sourceFile.name, ext, blob, note: `${pagesData.length}p · ${modeLbl}${totalTables ? ` · ${totalTables} table${totalTables > 1 ? 's' : ''}` : ''}` }],
+            onChainTool
+          });
         } else {
           const pagesData = cachedPages || await pdf.extractTextFromPdf(sourceFile, { pageRange: panel.querySelector('#ex-pages').value }, (c, t, m) => tracker.update(c, t, m));
           const formatted = pdf.formatExtractedPages(pagesData, fmt);

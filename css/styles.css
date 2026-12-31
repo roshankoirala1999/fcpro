@@ -2655,6 +2655,44 @@ body.fc-is-sorting * {
   box-shadow: 0 4px 12px rgba(225, 29, 72, 0.25);
 }
 
+/* PDF to Word Rich Layout Preview */
+.docx-mode-note {
+  margin-top: 7px;
+  font-size: 0.74rem;
+  line-height: 1.4;
+  color: var(--text-tertiary);
+}
+.docx-pv-sheet {
+  max-height: 460px;
+  padding: 20px 24px;
+  line-height: 1.55;
+}
+.docx-pv-page-hdr {
+  font-size: 0.7rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--text-tertiary); margin-bottom: 10px;
+}
+.docx-pv-h1 { font-size: 1.25rem; font-weight: 800; margin: 12px 0 8px; }
+.docx-pv-h2 { font-size: 1.02rem; font-weight: 700; margin: 12px 0 6px; }
+.docx-pv-p  { margin: 4px 0 8px; font-size: 0.88rem; }
+.docx-pv-sep { border: none; border-top: 1px dashed var(--border-strong); margin: 18px 0; }
+.docx-pv-tbl-wrap { overflow-x: auto; margin: 10px 0 14px; }
+.docx-pv-table {
+  width: 100%; border-collapse: collapse; font-size: 0.84rem;
+  background: var(--bg-surface);
+}
+.docx-pv-table th,
+.docx-pv-table td {
+  border: 1px solid var(--border-strong);
+  padding: 7px 10px;
+  text-align: left;
+  vertical-align: middle;
+}
+.docx-pv-table th { font-weight: 700; }
+.docx-pv-formula-img {
+  display: block; max-width: 100%; max-height: 92px; width: auto; height: auto;
+  border-radius: 3px;
+}
+
 :root[data-reduce-motion="true"] *,
 :root[data-reduce-motion="true"] *::before,
 :root[data-reduce-motion="true"] *::after {

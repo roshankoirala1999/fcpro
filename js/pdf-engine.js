@@ -1186,21 +1186,738 @@
     return { ext: 'txt', mime: 'text/plain', content: pagesData.map(p => `===== Page ${p.pageNumber} =====\n${p.text}`).join('\n\n') };
   }
 
+  /* ------------------------------------------------------------------------
+     Structured PDF Layout Extractor (Tables, Borders, Shading, Styles, Math)
+     Powers both live rich preview and layout-preserving PDF -> DOCX export.
+     ------------------------------------------------------------------------ */
+  function rgb01ToHex(r, g, b) {
+    const clamp = (v) => Math.max(0, Math.min(255, Math.round((v > 1 ? v : v * 255))));
+    return [clamp(r), clamp(g), clamp(b)].map(v => v.toString(16).padStart(2, '0')).join('').toUpperCase();
+  }
+
+  function parseOpColor(args) {
+    if (!args || !args.length) return null;
+    if (typeof args[0] === 'string') {
+      const s = args[0].trim();
+      if (s.startsWith('#')) {
+        const raw = s.slice(1);
+        return (raw.length === 3 ? raw.split('').map(c => c + c).join('') : raw.slice(0, 6)).toUpperCase();
+      }
+      const m = s.match(/(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
+      if (m) return rgb01ToHex(parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3], 10));
+      return null;
+    }
+    if (args.length >= 3 && typeof args[0] === 'number') {
+      return rgb01ToHex(args[0], args[1], args[2]);
+    }
+    return null;
+  }
+
+  function mulMat2d(m1, m2) {
+    return [
+      m1[0] * m2[0] + m1[2] * m2[1],
+      m1[1] * m2[0] + m1[3] * m2[1],
+      m1[0] * m2[2] + m1[2] * m2[3],
+      m1[1] * m2[2] + m1[3] * m2[3],
+      m1[0] * m2[4] + m1[2] * m2[5] + m1[4],
+      m1[1] * m2[4] + m1[3] * m2[5] + m1[5]
+    ];
+  }
+
+  function applyMatPt(m, x, y) {
+    return [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+  }
+
+  function extractVectorPrimitives(opList, pdfjsLib, pageW, pageH) {
+    const OPS = pdfjsLib.OPS || {};
+    const hLines = [];
+    const vLines = [];
+    const fills = [];
+    const stack = [];
+    let ctm = [1, 0, 0, 1, 0, 0];
+    let fillHex = '000000';
+    let strokeHex = '000000';
+    let curPath = [];
+    let curPt = [0, 0];
+
+    const toTopDown = (x, y) => {
+      const [px, py] = applyMatPt(ctm, x, y);
+      return [px, pageH - py];
+    };
+
+    const pushSeg = (x1, y1, x2, y2, color) => {
+      const dx = Math.abs(x2 - x1);
+      const dy = Math.abs(y2 - y1);
+      if (dy <= 2.5 && dx >= 14) {
+        hLines.push({ y: (y1 + y2) / 2, x1: Math.min(x1, x2), x2: Math.max(x1, x2), color });
+      } else if (dx <= 2.5 && dy >= 12) {
+        vLines.push({ x: (x1 + x2) / 2, y1: Math.min(y1, y2), y2: Math.max(y1, y2), color });
+      }
+    };
+
+    const addRect = (rx, ry, rw, rh, doStroke, doFill) => {
+      const p1 = toTopDown(rx, ry);
+      const p2 = toTopDown(rx + rw, ry + rh);
+      const x1 = Math.min(p1[0], p2[0]);
+      const x2 = Math.max(p1[0], p2[0]);
+      const y1 = Math.min(p1[1], p2[1]);
+      const y2 = Math.max(p1[1], p2[1]);
+      const w = x2 - x1;
+      const h = y2 - y1;
+      if (w < 0.5 && h < 0.5) return;
+
+      // Thin filled rectangles are often drawn as table rules/borders
+      if (doFill && h <= 3.5 && w >= 14) {
+        hLines.push({ y: (y1 + y2) / 2, x1, x2, color: fillHex });
+        return;
+      }
+      if (doFill && w <= 3.5 && h >= 12) {
+        vLines.push({ x: (x1 + x2) / 2, y1, y2, color: fillHex });
+        return;
+      }
+      if (doFill && w >= 18 && h >= 9 && fillHex !== 'FFFFFF' && w < pageW * 0.98 && h < pageH * 0.95) {
+        fills.push({ x1, y1, x2, y2, hex: fillHex });
+      }
+      if (doStroke && w >= 14 && h >= 10) {
+        hLines.push({ y: y1, x1, x2, color: strokeHex });
+        hLines.push({ y: y2, x1, x2, color: strokeHex });
+        vLines.push({ x: x1, y1, y2, color: strokeHex });
+        vLines.push({ x: x2, y1, y2, color: strokeHex });
+      }
+    };
+
+    const flushPath = (doStroke, doFill) => {
+      for (const cmd of curPath) {
+        if (cmd.kind === 'rect') {
+          addRect(cmd.x, cmd.y, cmd.w, cmd.h, doStroke, doFill);
+        } else if (cmd.kind === 'seg' && doStroke) {
+          pushSeg(cmd.x1, cmd.y1, cmd.x2, cmd.y2, strokeHex);
+        }
+      }
+      curPath = [];
+    };
+
+    const fns = opList.fnArray || [];
+    const argsArr = opList.argsArray || [];
+    for (let i = 0; i < fns.length; i++) {
+      const fn = fns[i];
+      const args = argsArr[i];
+      if (fn === OPS.save) {
+        stack.push({ ctm: ctm.slice(), fillHex, strokeHex });
+      } else if (fn === OPS.restore) {
+        const prev = stack.pop();
+        if (prev) { ctm = prev.ctm; fillHex = prev.fillHex; strokeHex = prev.strokeHex; }
+      } else if (fn === OPS.transform && args && args.length >= 6) {
+        ctm = mulMat2d(ctm, args);
+      } else if (fn === OPS.setFillRGBColor) {
+        const hx = parseOpColor(args);
+        if (hx) fillHex = hx;
+      } else if (fn === OPS.setFillGray && args && args.length >= 1) {
+        fillHex = rgb01ToHex(args[0], args[0], args[0]);
+      } else if (fn === OPS.setFillCMYKColor && args && args.length >= 4) {
+        const [c, m, y, k] = args;
+        fillHex = rgb01ToHex((1 - c) * (1 - k), (1 - m) * (1 - k), (1 - y) * (1 - k));
+      } else if (fn === OPS.setStrokeRGBColor) {
+        const hx = parseOpColor(args);
+        if (hx) strokeHex = hx;
+      } else if (fn === OPS.setStrokeGray && args && args.length >= 1) {
+        strokeHex = rgb01ToHex(args[0], args[0], args[0]);
+      } else if (fn === OPS.constructPath && args && args.length >= 2) {
+        const subOps = args[0] || [];
+        const coords = args[1] || [];
+        let ci = 0;
+        let startPt = [0, 0];
+        for (let s = 0; s < subOps.length; s++) {
+          const op = subOps[s];
+          if (op === OPS.moveTo) {
+            curPt = toTopDown(coords[ci], coords[ci + 1]);
+            startPt = curPt;
+            ci += 2;
+          } else if (op === OPS.lineTo) {
+            const np = toTopDown(coords[ci], coords[ci + 1]);
+            curPath.push({ kind: 'seg', x1: curPt[0], y1: curPt[1], x2: np[0], y2: np[1] });
+            curPt = np;
+            ci += 2;
+          } else if (op === OPS.curveTo) {
+            curPt = toTopDown(coords[ci + 4], coords[ci + 5]);
+            ci += 6;
+          } else if (op === OPS.curveTo2 || op === OPS.curveTo3) {
+            curPt = toTopDown(coords[ci + 2], coords[ci + 3]);
+            ci += 4;
+          } else if (op === OPS.closePath) {
+            curPath.push({ kind: 'seg', x1: curPt[0], y1: curPt[1], x2: startPt[0], y2: startPt[1] });
+            curPt = startPt;
+          } else if (op === OPS.rectangle) {
+            curPath.push({ kind: 'rect', x: coords[ci], y: coords[ci + 1], w: coords[ci + 2], h: coords[ci + 3] });
+            ci += 4;
+          }
+        }
+      } else if (fn === OPS.stroke || fn === OPS.closeStroke) {
+        flushPath(true, false);
+      } else if (fn === OPS.fill || fn === OPS.eoFill) {
+        flushPath(false, true);
+      } else if (fn === OPS.fillStroke || fn === OPS.eoFillStroke || fn === OPS.closeFillStroke || fn === OPS.closeEOFillStroke) {
+        flushPath(true, true);
+      } else if (fn === OPS.endPath) {
+        curPath = [];
+      }
+    }
+
+    return { hLines, vLines, fills };
+  }
+
+  function merge1DSegments(segs, axis) {
+    // axis === 'h' -> cluster by y, merge [x1,x2]; axis === 'v' -> cluster by x, merge [y1,y2]
+    const posKey = axis === 'h' ? 'y' : 'x';
+    const aKey = axis === 'h' ? 'x1' : 'y1';
+    const bKey = axis === 'h' ? 'x2' : 'y2';
+    const sorted = segs.slice().sort((a, b) => a[posKey] - b[posKey] || a[aKey] - b[aKey]);
+    const clusters = [];
+    for (const s of sorted) {
+      const last = clusters[clusters.length - 1];
+      if (last && Math.abs(last.pos - s[posKey]) <= 3.5) {
+        last.segs.push(s);
+        last.pos = (last.pos * (last.segs.length - 1) + s[posKey]) / last.segs.length;
+      } else {
+        clusters.push({ pos: s[posKey], segs: [s] });
+      }
+    }
+    const merged = [];
+    for (const cl of clusters) {
+      cl.segs.sort((a, b) => a[aKey] - b[aKey]);
+      let cur = { pos: cl.pos, a: cl.segs[0][aKey], b: cl.segs[0][bKey] };
+      for (let i = 1; i < cl.segs.length; i++) {
+        const s = cl.segs[i];
+        if (s[aKey] <= cur.b + 5) {
+          cur.b = Math.max(cur.b, s[bKey]);
+        } else {
+          merged.push(axis === 'h' ? { y: cur.pos, x1: cur.a, x2: cur.b } : { x: cur.pos, y1: cur.a, y2: cur.b });
+          cur = { pos: cl.pos, a: s[aKey], b: s[bKey] };
+        }
+      }
+      merged.push(axis === 'h' ? { y: cur.pos, x1: cur.a, x2: cur.b } : { x: cur.pos, y1: cur.a, y2: cur.b });
+    }
+    return merged;
+  }
+
+  function detectBorderedTables(rawH, rawV, fills, pageW) {
+    const hLines = merge1DSegments(rawH, 'h').filter(l => (l.x2 - l.x1) >= 40);
+    const vLines = merge1DSegments(rawV, 'v').filter(l => (l.y2 - l.y1) >= 24);
+    if (hLines.length < 2 || vLines.length < 2) return [];
+
+    const tol = 5;
+    const intersects = (h, v) =>
+      v.x >= h.x1 - tol && v.x <= h.x2 + tol && h.y >= v.y1 - tol && h.y <= v.y2 + tol;
+
+    // Connected components of intersecting H and V lines -> individual tables
+    const hVisited = new Array(hLines.length).fill(false);
+    const vVisited = new Array(vLines.length).fill(false);
+    const tables = [];
+
+    for (let hi = 0; hi < hLines.length; hi++) {
+      if (hVisited[hi]) continue;
+      const compH = [];
+      const compV = [];
+      const q = [{ type: 'h', idx: hi }];
+      hVisited[hi] = true;
+
+      while (q.length) {
+        const cur = q.shift();
+        if (cur.type === 'h') {
+          const h = hLines[cur.idx];
+          compH.push(h);
+          for (let vi = 0; vi < vLines.length; vi++) {
+            if (!vVisited[vi] && intersects(h, vLines[vi])) {
+              vVisited[vi] = true;
+              q.push({ type: 'v', idx: vi });
+            }
+          }
+        } else {
+          const v = vLines[cur.idx];
+          compV.push(v);
+          for (let hj = 0; hj < hLines.length; hj++) {
+            if (!hVisited[hj] && intersects(hLines[hj], v)) {
+              hVisited[hj] = true;
+              q.push({ type: 'h', idx: hj });
+            }
+          }
+        }
+      }
+
+      if (compH.length < 2 || compV.length < 2) continue;
+
+      const clusterCoords = (vals, eps = 5) => {
+        const s = vals.slice().sort((a, b) => a - b);
+        const out = [];
+        for (const v of s) {
+          if (!out.length || Math.abs(out[out.length - 1] - v) > eps) out.push(v);
+          else out[out.length - 1] = (out[out.length - 1] + v) / 2;
+        }
+        return out;
+      };
+
+      const x1 = Math.min(...compV.map(v => v.x), ...compH.map(h => h.x1));
+      const x2 = Math.max(...compV.map(v => v.x), ...compH.map(h => h.x2));
+      const y1 = Math.min(...compH.map(h => h.y), ...compV.map(v => v.y1));
+      const y2 = Math.max(...compH.map(h => h.y), ...compV.map(v => v.y2));
+      const tableW = x2 - x1;
+      const tableH = y2 - y1;
+      if (tableW < 80 || tableH < 24) continue;
+
+      // Keep only table-spanning or grid-forming row & column lines (ignore tiny fraction bars inside cells!)
+      const gridH = compH.filter(h => (h.x2 - h.x1) >= tableW * 0.45);
+      const gridV = compV.filter(v => (v.y2 - v.y1) >= Math.min(24, tableH * 0.25));
+      const rowYs = clusterCoords([y1, y2, ...gridH.map(h => h.y)], 5);
+      const colXs = clusterCoords([x1, x2, ...gridV.map(v => v.x)], 5);
+      if (rowYs.length < 3 || colXs.length < 3) continue; // at least 2 rows x 2 cols
+
+      const numRows = rowYs.length - 1;
+      const numCols = colXs.length - 1;
+
+      const hasVBorder = (colIdx, ry1, ry2) => {
+        const cx = colXs[colIdx];
+        const midY = (ry1 + ry2) / 2;
+        return compV.some(v => Math.abs(v.x - cx) <= 5 && v.y1 <= midY + 4 && v.y2 >= midY - 4);
+      };
+
+      const rows = [];
+      for (let r = 0; r < numRows; r++) {
+        const ry1 = rowYs[r], ry2 = rowYs[r + 1];
+        const cells = [];
+        let c = 0;
+        while (c < numCols) {
+          let span = 1;
+          while (c + span < numCols && !hasVBorder(c + span, ry1, ry2)) span++;
+          const cx1 = colXs[c], cx2 = colXs[c + span];
+          const midX = (cx1 + cx2) / 2;
+          const midY = (ry1 + ry2) / 2;
+          const bg = fills.find(f => f.x1 <= midX && f.x2 >= midX && f.y1 <= midY && f.y2 >= midY);
+          // Count short horizontal bars strictly inside this cell (strong signal for stacked math fractions)
+          const innerBars = rawH.filter(h =>
+            h.y > ry1 + 3 && h.y < ry2 - 3 &&
+            h.x1 >= cx1 - 2 && h.x2 <= cx2 + 2 &&
+            (h.x2 - h.x1) < (cx2 - cx1) * 0.88 &&
+            (h.x2 - h.x1) >= 8
+          ).length;
+
+          cells.push({
+            col: c,
+            colSpan: span,
+            x1: cx1, y1: ry1, x2: cx2, y2: ry2,
+            bgHex: bg ? bg.hex : null,
+            innerBars,
+            items: []
+          });
+          c += span;
+        }
+        rows.push({ y1: ry1, y2: ry2, cells });
+      }
+
+      tables.push({
+        type: 'table',
+        x1, y1, x2, y2,
+        colXs,
+        colWidthsPct: Array.from({ length: numCols }, (_, i) => Math.max(5, Math.round(((colXs[i + 1] - colXs[i]) / tableW) * 100))),
+        rows
+      });
+    }
+
+    return tables.sort((a, b) => a.y1 - b.y1);
+  }
+
+  function groupItemsIntoStyledLines(items) {
+    if (!items.length) return [];
+    const sorted = items.slice().sort((a, b) => a.y - b.y || a.x - b.x);
+    const lines = [];
+    for (const it of sorted) {
+      const prev = lines[lines.length - 1];
+      if (prev && Math.abs(prev.y - it.y) <= Math.max(3.5, Math.min(prev.fontSize, it.fontSize) * 0.48)) {
+        prev.items.push(it);
+        prev.y = (prev.y * (prev.items.length - 1) + it.y) / prev.items.length;
+        prev.maxSize = Math.max(prev.maxSize, it.fontSize);
+      } else {
+        lines.push({ y: it.y, fontSize: it.fontSize, maxSize: it.fontSize, items: [it] });
+      }
+    }
+
+    return lines.map(line => {
+      line.items.sort((a, b) => a.x - b.x);
+      const runs = [];
+      let prevRight = null;
+      for (const it of line.items) {
+        const text = it.str;
+        if (!text) continue;
+        const needSpace = prevRight !== null &&
+          (it.x - prevRight) > Math.max(1.5, it.fontSize * 0.17) &&
+          !text.startsWith(' ') &&
+          !(runs.length && runs[runs.length - 1].text.endsWith(' '));
+        const chunk = (needSpace ? ' ' : '') + text;
+        const last = runs[runs.length - 1];
+        if (last && last.bold === it.bold && last.italic === it.italic && Math.abs(last.fontSize - it.fontSize) < 0.8 && last.color === it.color) {
+          last.text += chunk;
+        } else {
+          runs.push({ text: chunk, bold: it.bold, italic: it.italic, fontSize: it.fontSize, color: it.color });
+        }
+        prevRight = Math.max(prevRight ?? 0, it.x + it.w);
+      }
+      const x1 = Math.min(...line.items.map(it => it.x));
+      const x2 = Math.max(...line.items.map(it => it.x + it.w));
+      const plain = runs.map(r => r.text).join('').replace(/\s+/g, ' ').trim();
+      const allBold = runs.length > 0 && runs.every(r => !r.text.trim() || r.bold);
+      return { y: line.y, x1, x2, fontSize: line.maxSize, allBold, runs, text: plain };
+    }).filter(l => l.text.length > 0);
+  }
+
+  function detectComplexFormulaCell(cell) {
+    if (!cell.items.length) return false;
+    const joined = cell.items.map(it => it.str).join('');
+    const hasMathSym = /[∑∫√±×÷≤≥≠∞σμΔ¯∂∏∈∉⊂⊃∪∩]/.test(joined);
+    if (cell.innerBars >= 1 && cell.items.length >= 2) return true;
+    // Detect stacked fraction / radical / multi-level subscript layout via tight overlapping Y levels
+    if (hasMathSym && cell.items.length >= 3) {
+      const ys = cell.items.map(it => Math.round(it.y / 3) * 3);
+      const uniqueYs = new Set(ys).size;
+      if (uniqueYs >= 2) return true;
+    }
+    return false;
+  }
+
+  async function extractStructuredPdfPages(file, options = {}, onProgress) {
+    const { pageRange = 'all', mode = 'layout' } = options; // 'layout' | 'hybrid' | 'text'
+    const pdfjsLib = getPdfJs();
+    const pdfDoc = await loadPdfJsDoc(file);
+    const indices = parsePageRanges(pageRange, pdfDoc.numPages);
+    const pagesData = [];
+
+    for (let i = 0; i < indices.length; i++) {
+      const pageNum = indices[i] + 1;
+      if (onProgress) onProgress(i + 1, indices.length, `Analyzing page ${pageNum}/${indices.length}…`);
+      if (i % 2 === 0) await yieldToUI();
+
+      const page = await pdfDoc.getPage(pageNum);
+      const vp = page.getViewport({ scale: 1.0 });
+      const pageW = vp.width;
+      const pageH = vp.height;
+
+      const opList = mode === 'text' ? null : await page.getOperatorList();
+      const tc = await page.getTextContent();
+
+      // Build rich text items with real embedded font bold/italic detection
+      const rawItems = [];
+      for (const it of tc.items) {
+        if (typeof it.str !== 'string' || !it.str.length) continue;
+        const tx = it.transform[4];
+        const ty = pageH - it.transform[5];
+        const fontSize = Math.hypot(it.transform[2], it.transform[3]) || Math.abs(it.height) || 10;
+        const w = Math.abs(it.width) || (it.str.length * fontSize * 0.5);
+        let realFontName = it.fontName || '';
+        try {
+          const fObj = page.commonObjs?.get(it.fontName);
+          if (fObj?.name) realFontName += ' ' + fObj.name;
+        } catch (_) {}
+        const styleFam = tc.styles?.[it.fontName]?.fontFamily || '';
+        const fontTag = `${realFontName} ${styleFam}`;
+        const bold = /bold|black|heavy|demi|semi|medi|cmbx|bx\d|\bbd\b/i.test(fontTag);
+        const italic = /italic|oblique|slant|cmmi|cmti|\bit\b/i.test(fontTag);
+        rawItems.push({ str: it.str, x: tx, y: ty, w, fontSize, bold, italic, color: null });
+      }
+
+      if (mode === 'text') {
+        const lines = groupItemsIntoStyledLines(rawItems);
+        const textLines = lines.map(l => l.text);
+        pagesData.push({
+          pageNumber: pageNum,
+          pageW,
+          pageH,
+          blocks: lines.map(l => ({ type: 'paragraph', y: l.y, align: 'left', heading: 0, runs: [{ text: l.text, bold: false, italic: false, fontSize: 11, color: null }], text: l.text })),
+          lines: textLines,
+          text: textLines.join('\n'),
+          tableCount: 0,
+          formulaCellCount: 0
+        });
+        continue;
+      }
+
+      const { hLines, vLines, fills } = extractVectorPrimitives(opList, pdfjsLib, pageW, pageH);
+      const tables = detectBorderedTables(hLines, vLines, fills, pageW);
+
+      // Partition text items into table cells vs flowing body items
+      const freeItems = [];
+      for (const it of rawItems) {
+        const cx = it.x + it.w / 2;
+        const cy = it.y - it.fontSize * 0.35;
+        let placed = false;
+        for (const tbl of tables) {
+          if (cx >= tbl.x1 - 3 && cx <= tbl.x2 + 3 && cy >= tbl.y1 - 3 && cy <= tbl.y2 + 3) {
+            for (const row of tbl.rows) {
+              if (cy >= row.y1 - 3 && cy <= row.y2 + 3) {
+                const cell = row.cells.find(cl => cx >= cl.x1 - 3 && cx <= cl.x2 + 3);
+                if (cell) { cell.items.push(it); placed = true; break; }
+              }
+            }
+            if (placed) break;
+          }
+        }
+        if (!placed) freeItems.push(it);
+      }
+
+      // Render high-DPI page canvas ONLY if hybrid mode actually detects complex formula cells
+      let formulaCellCount = 0;
+      for (const tbl of tables) {
+        for (const row of tbl.rows) {
+          for (const cell of row.cells) {
+            cell.lines = groupItemsIntoStyledLines(cell.items);
+            cell.text = cell.lines.map(l => l.text).join('\n');
+            cell.isFormula = detectComplexFormulaCell(cell);
+            if (cell.isFormula) formulaCellCount++;
+          }
+        }
+      }
+
+      if (mode === 'hybrid' && formulaCellCount > 0) {
+        const snapScale = 2.5;
+        const { canvas: pageCanvas } = await renderPdfPageToCanvas(pdfDoc, pageNum, { scale: snapScale, background: '#FFFFFF' });
+        for (const tbl of tables) {
+          for (const row of tbl.rows) {
+            for (const cell of row.cells) {
+              if (!cell.isFormula) continue;
+              const pad = 2;
+              const sx = Math.max(0, Math.round((cell.x1 + pad) * snapScale));
+              const sy = Math.max(0, Math.round((cell.y1 + pad) * snapScale));
+              const sw = Math.max(8, Math.min(pageCanvas.width - sx, Math.round((cell.x2 - cell.x1 - pad * 2) * snapScale)));
+              const sh = Math.max(8, Math.min(pageCanvas.height - sy, Math.round((cell.y2 - cell.y1 - pad * 2) * snapScale)));
+              const crop = document.createElement('canvas');
+              crop.width = sw;
+              crop.height = sh;
+              const cctx = crop.getContext('2d');
+              cctx.fillStyle = cell.bgHex ? `#${cell.bgHex}` : '#FFFFFF';
+              cctx.fillRect(0, 0, sw, sh);
+              cctx.drawImage(pageCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
+              const pngBlob = await new Promise(res => crop.toBlob(res, 'image/png'));
+              if (pngBlob) {
+                cell.formulaPngBytes = new Uint8Array(await pngBlob.arrayBuffer());
+                cell.formulaDataUrl = crop.toDataURL('image/png');
+                cell.formulaDisplayW = Math.round((cell.x2 - cell.x1 - pad * 2) * 1.15);
+                cell.formulaDisplayH = Math.round((cell.y2 - cell.y1 - pad * 2) * 1.15);
+              }
+            }
+          }
+        }
+      }
+
+      // Compute dominant body font size across ALL text on the page (so pages with headings + tables detect H1/H2 accurately)
+      const freeLines = groupItemsIntoStyledLines(freeItems);
+      const sizeCounts = new Map();
+      const sizeSource = rawItems.length ? rawItems : freeItems;
+      for (const it of sizeSource) {
+        const s = Math.round(it.fontSize);
+        sizeCounts.set(s, (sizeCounts.get(s) || 0) + (it.str || '').trim().length);
+      }
+      let bodySize = 11;
+      let bestWeight = 0;
+      for (const [sz, wt] of sizeCounts.entries()) {
+        if (wt > bestWeight) { bestWeight = wt; bodySize = sz; }
+      }
+      bodySize = Math.max(9, Math.min(13, bodySize));
+
+      const leftMargin = freeLines.length ? Math.min(...freeLines.map(l => l.x1)) : 50;
+      const rightEdge = freeLines.length ? Math.max(...freeLines.map(l => l.x2)) : (pageW - 50);
+
+      // Build flowing paragraph/heading blocks
+      const flowBlocks = [];
+      for (let li = 0; li < freeLines.length; li++) {
+        const l = freeLines[li];
+        const lineCenter = (l.x1 + l.x2) / 2;
+        const pageCenter = pageW / 2;
+        let align = 'left';
+        if ((l.x2 - l.x1) < (rightEdge - leftMargin) * 0.72) {
+          if (Math.abs(lineCenter - pageCenter) <= 22 && l.x1 > leftMargin + 24) align = 'center';
+          else if (l.x1 > pageCenter && Math.abs(l.x2 - rightEdge) <= 18) align = 'right';
+        }
+
+        let heading = 0;
+        if (l.fontSize >= bodySize * 1.45 && l.text.length <= 120) heading = 1;
+        else if ((l.fontSize >= bodySize * 1.18 || (l.allBold && l.fontSize >= bodySize * 1.04)) && l.text.length <= 110) heading = 2;
+
+        const isListLike = /^([•\-–*▪◦]|\d+[\.\)]|[a-zA-Z][\.\)])\s+/.test(l.text);
+        const prev = flowBlocks[flowBlocks.length - 1];
+        const canMerge = prev &&
+          prev.type === 'paragraph' &&
+          prev.heading === 0 &&
+          heading === 0 &&
+          !isListLike &&
+          prev.align === align &&
+          align === 'left' &&
+          (l.y - prev.lastY) <= Math.max(l.fontSize * 1.65, 18) &&
+          (prev.lastX2 >= rightEdge - 48) &&
+          Math.abs(l.x1 - prev.firstX1) <= 18;
+
+        if (canMerge) {
+          prev.runs.push({ text: ' ', bold: false, italic: false, fontSize: l.fontSize, color: null }, ...l.runs);
+          prev.text = `${prev.text} ${l.text}`;
+          prev.lastY = l.y;
+          prev.lastX2 = l.x2;
+        } else {
+          flowBlocks.push({
+            type: 'paragraph',
+            y: l.y,
+            lastY: l.y,
+            firstX1: l.x1,
+            lastX2: l.x2,
+            align,
+            heading,
+            runs: l.runs.slice(),
+            text: l.text
+          });
+        }
+      }
+
+      const blocks = [...flowBlocks, ...tables].sort((a, b) => (a.y ?? a.y1) - (b.y ?? b.y1));
+      const allTextLines = [];
+      for (const b of blocks) {
+        if (b.type === 'paragraph') allTextLines.push(b.text);
+        else if (b.type === 'table') {
+          for (const row of b.rows) {
+            allTextLines.push(row.cells.map(c => c.text.replace(/\n/g, ' ')).join(' | '));
+          }
+        }
+      }
+
+      pagesData.push({
+        pageNumber: pageNum,
+        pageW,
+        pageH,
+        blocks,
+        lines: allTextLines,
+        text: allTextLines.join('\n'),
+        tableCount: tables.length,
+        formulaCellCount
+      });
+    }
+
+    await pdfDoc.destroy?.();
+    return pagesData;
+  }
+
   async function pdfToDocx(file, options = {}, onProgress) {
-    const pagesData = await extractTextFromPdf(file, options, onProgress);
+    const mode = options.mode || 'layout'; // 'layout' | 'hybrid' | 'text'
+    const pagesData = options.precomputedPages || await extractStructuredPdfPages(file, { ...options, mode }, onProgress);
+
     if (!global.docx) {
       const body = pagesData.map(p => `<h2>Page ${p.pageNumber}</h2>${p.lines.map(l => `<p>${FCPro.utils.escapeHtml(l)}</p>`).join('')}`).join('<hr>');
       return { blob: new Blob([`<html><head><meta charset="utf-8"></head><body>${body}</body></html>`], { type: 'application/msword' }), ext: 'doc', pagesData };
     }
-    const { Document, Packer, Paragraph, TextRun, HeadingLevel, PageBreak } = global.docx;
+
+    const {
+      Document, Packer, Paragraph, TextRun, HeadingLevel, PageBreak,
+      Table, TableRow, TableCell, WidthType, BorderStyle, ShadingType,
+      AlignmentType, VerticalAlign, ImageRun
+    } = global.docx;
+
+    const mapAlign = (a) => a === 'center' ? AlignmentType.CENTER : a === 'right' ? AlignmentType.RIGHT : AlignmentType.LEFT;
+    const cellBorder = { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' };
+    const tableBorders = {
+      top: cellBorder, bottom: cellBorder, left: cellBorder, right: cellBorder,
+      insideHorizontal: cellBorder, insideVertical: cellBorder
+    };
+
+    const makeRuns = (runs, fallbackSize = 11) => {
+      if (!runs || !runs.length) return [new TextRun({ text: '' })];
+      return runs.map(r => new TextRun({
+        text: r.text,
+        bold: !!r.bold,
+        italics: !!r.italic,
+        size: Math.max(14, Math.min(72, Math.round((r.fontSize || fallbackSize) * 2))),
+        color: r.color || undefined,
+        font: 'Calibri'
+      }));
+    };
+
     const children = [];
     pagesData.forEach((p, idx) => {
       if (idx > 0) children.push(new Paragraph({ children: [new PageBreak()] }));
-      if (options.includePageHeaders) children.push(new Paragraph({ text: `Page ${p.pageNumber}`, heading: HeadingLevel.HEADING_3 }));
-      if (!p.lines.length) children.push(new Paragraph({ text: '' }));
-      else p.lines.forEach(line => children.push(new Paragraph({ children: [new TextRun({ text: line, size: 22 })], spacing: { after: 100 } })));
+      if (options.includePageHeaders) {
+        children.push(new Paragraph({ text: `Page ${p.pageNumber}`, heading: HeadingLevel.HEADING_3, spacing: { after: 120 } }));
+      }
+      if (!p.blocks || !p.blocks.length) {
+        children.push(new Paragraph({ text: '' }));
+        return;
+      }
+
+      for (const blk of p.blocks) {
+        if (blk.type === 'paragraph') {
+          const headingProp = blk.heading === 1 ? HeadingLevel.HEADING_1 : blk.heading === 2 ? HeadingLevel.HEADING_2 : undefined;
+          children.push(new Paragraph({
+            heading: headingProp,
+            alignment: mapAlign(blk.align),
+            spacing: {
+              before: blk.heading === 1 ? 200 : blk.heading === 2 ? 150 : 0,
+              after: blk.heading ? 100 : 110
+            },
+            children: makeRuns(blk.runs)
+          }));
+        } else if (blk.type === 'table') {
+          const docxRows = blk.rows.map((row, rIdx) => {
+            const isHeader = rIdx === 0 && row.cells.some(c => c.bgHex || (c.lines.length && c.lines.every(l => l.allBold)));
+            return new TableRow({
+              tableHeader: isHeader,
+              children: row.cells.map(cell => {
+                const spanPct = blk.colWidthsPct
+                  .slice(cell.col, cell.col + cell.colSpan)
+                  .reduce((s, v) => s + v, 0);
+
+                let cellChildren;
+                if (mode === 'hybrid' && cell.formulaPngBytes && ImageRun) {
+                  const maxW = Math.min(340, Math.max(60, cell.formulaDisplayW || 180));
+                  const ratio = (cell.formulaDisplayH || 40) / Math.max(1, cell.formulaDisplayW || 180);
+                  cellChildren = [
+                    new Paragraph({
+                      alignment: AlignmentType.LEFT,
+                      spacing: { before: 20, after: 20 },
+                      children: [new ImageRun({
+                        data: cell.formulaPngBytes,
+                        transformation: { width: maxW, height: Math.max(20, Math.round(maxW * ratio)) },
+                        type: 'png'
+                      })]
+                    })
+                  ];
+                } else if (cell.lines && cell.lines.length) {
+                  cellChildren = cell.lines.map(l => new Paragraph({
+                    spacing: { before: 20, after: 40 },
+                    children: makeRuns(l.runs, 10)
+                  }));
+                } else {
+                  cellChildren = [new Paragraph({ text: '' })];
+                }
+
+                return new TableCell({
+                  columnSpan: cell.colSpan > 1 ? cell.colSpan : undefined,
+                  width: { size: Math.max(5, Math.min(100, spanPct)), type: WidthType.PERCENTAGE },
+                  shading: cell.bgHex ? { type: ShadingType.CLEAR, fill: cell.bgHex, color: 'auto' } : undefined,
+                  verticalAlign: VerticalAlign.CENTER,
+                  margins: { top: 80, bottom: 80, left: 110, right: 110 },
+                  children: cellChildren
+                });
+              })
+            });
+          });
+
+          children.push(new Table({
+            width: { size: 100, type: WidthType.PERCENTAGE },
+            borders: tableBorders,
+            rows: docxRows
+          }));
+          children.push(new Paragraph({ text: '', spacing: { after: 120 } }));
+        }
+      }
     });
-    const doc = new Document({ sections: [{ properties: {}, children }] });
+
+    const doc = new Document({
+      sections: [{
+        properties: { page: { margin: { top: 900, right: 900, bottom: 900, left: 900 } } },
+        children
+      }]
+    });
     return { blob: await Packer.toBlob(doc), ext: 'docx', pagesData };
   }
 
@@ -1612,6 +2329,7 @@
     repairOrFlattenPdf,
     pdfToImages,
     extractTextFromPdf,
+    extractStructuredPdfPages,
     formatExtractedPages,
     pdfToDocx,
     createVectorTextPdf,
