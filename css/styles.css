@@ -1871,6 +1871,19 @@ body.fc-is-sorting * {
 #co-one canvas { cursor: move; touch-action: none; }
 .co-sheet { flex: 1 1 300px; max-width: 480px; }
 
+.oc-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; height: 68vh; min-height: 420px; }
+.oc-view { overflow: auto; border: 1px solid var(--border-light); border-radius: var(--radius-md); background: var(--bg-subtle); }
+.oc-page { position: relative; cursor: pointer; }
+.oc-page img { display: block; width: 100%; height: auto; }
+.oc-mark { position: absolute; border-radius: 3px; background: rgba(250, 204, 21, 0.38); box-shadow: 0 0 0 2px #f59e0b; pointer-events: none; }
+.oc-side { min-height: 0; }
+.oc-text { height: 100%; overflow: auto; padding: 14px 16px; border: 1px solid var(--border-light); border-radius: var(--radius-md); background: var(--bg-surface); color: var(--text-primary); font-size: 1rem; line-height: 1.8; }
+.oc-text:focus { outline: 2px solid var(--accent-solid, var(--brand-primary)); outline-offset: -1px; }
+.oc-text p { margin: 0 0 0.45em; }
+.oc-text .low { text-decoration: underline; text-decoration-color: #f59e0b; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.oc-text .on { border-radius: 3px; background: rgba(250, 204, 21, 0.38); }
+@media (max-width: 720px) { .oc-split { grid-template-columns: minmax(0, 1fr); height: auto; } .oc-view { max-height: 46vh; } .oc-text { height: 46vh; } }
+
 /* ==========================================================================
    Enhanced Pro Controls (Quick Chips, Split Scissors, Batch Strip, BS Calendar)
    ========================================================================== */

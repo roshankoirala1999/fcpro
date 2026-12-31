@@ -76,7 +76,9 @@ function session(name, onProgress) {
     self.ort.env.wasm.wasmPaths = ORT;
     self.ort.env.wasm.numThreads = 1;
     self.ort.env.logLevel = 'error';
-    return self.ort.InferenceSession.create(await fetchModel(model, onProgress), { executionProviders: [model.provider], graphOptimizationLevel: 'all' });
+    const bytes = await fetchModel(model, onProgress);
+    try { return await self.ort.InferenceSession.create(bytes, { executionProviders: [model.provider], graphOptimizationLevel: 'all' }); }
+    catch (_) { throw new Error(name === 'hd' ? 'HD does not work on this device.' : 'Could not start on this device.'); }
   })();
   sessions[name].catch(() => { delete sessions[name]; });
   return sessions[name];
