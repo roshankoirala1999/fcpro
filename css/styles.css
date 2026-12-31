@@ -1808,6 +1808,82 @@ body.fc-is-sorting * {
 .fin-total-val { font-family: var(--font-display); font-size: 1.55rem; font-weight: 800; color: var(--text-primary); margin-top: 4px; word-break: break-word; }
 .fin-interest-val { font-size: 0.84rem; font-weight: 700; color: var(--success); margin-top: 4px; }
 
+/* Three-tab version: JS sets --tab to 0, 1 or 2 */
+.fin-nav-pills.tabs-3 { grid-template-columns: repeat(3, 1fr); }
+.fin-nav-pills.tabs-3::before { width: calc((100% - 8px) / 3); transform: translateX(calc(var(--tab, 0) * 100%)); }
+@media (max-width: 480px) { .fin-nav-item { padding: 8px 10px; font-size: 0.78rem; } }
+
+/* ==========================================================================
+   Nepali Unicode, QR Studio, Nepal Calculator
+   ========================================================================== */
+.qchip.active { background: var(--accent-solid, var(--brand-primary)); border-color: transparent; color: #fff; }
+
+.np-boxes { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 12px; align-items: center; }
+.np-boxes .field { align-self: stretch; margin: 0; display: flex; flex-direction: column; }
+.np-text { min-height: 340px; flex: 1; font-family: var(--font-body); font-size: 1.02rem; line-height: 1.75; }
+.np-swap { width: 40px; height: 40px; padding: 0; border-radius: var(--radius-full); font-size: 1.05rem; }
+.np-gap { margin-top: 13px; }
+.np-suggest { min-height: 34px; margin-top: 8px; }
+.np-pick { font-size: 0.95rem; padding: 3px 12px; }
+@media (max-width: 720px) {
+  .np-boxes { grid-template-columns: minmax(0, 1fr); }
+  .np-swap { justify-self: center; transform: rotate(90deg); }
+  .np-text { min-height: 170px; }
+}
+
+.qr-types .qchip { padding: 6px 13px; font-size: 0.8rem; }
+.qr-stage { display: grid; place-items: center; min-height: 300px; padding: 22px 0 6px; }
+.qr-stage canvas { width: min(100%, 380px); height: auto; border-radius: var(--radius-md); border: 1px solid var(--border-light); }
+.qr-stage.is-sample canvas { opacity: 0.25; }
+.qr-error { margin-top: 12px; padding: 9px 12px; border-radius: 8px; background: var(--danger-bg); color: var(--danger); font-size: 0.84rem; font-weight: 600; text-align: center; }
+.qr-color { height: 40px; padding: 4px; cursor: pointer; }
+.qr-area { min-height: 84px; font-family: var(--font-body); }
+.qr-video { width: 100%; max-height: 62vh; object-fit: cover; border-radius: var(--radius-md); background: #000; }
+.qr-text { margin: 14px 0; padding: 12px; border-radius: var(--radius-sm); background: var(--bg-subtle); font-family: var(--font-mono); font-size: 0.84rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.nc-gap { margin-top: 8px; }
+.nc-land-in { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 9px; }
+.nc-slabs { margin-top: 14px; }
+.nc-bar { display: flex; height: 10px; margin-bottom: 9px; }
+.nc-slab { background: var(--accent-solid, #0d9488); }
+.nc-slab.s0, .nc-dot.s0 { opacity: 0.25; } .nc-slab.s1, .nc-dot.s1 { opacity: 0.42; } .nc-slab.s2, .nc-dot.s2 { opacity: 0.6; } .nc-slab.s3, .nc-dot.s3 { opacity: 0.8; }
+.nc-dot { display: inline-block; width: 9px; height: 9px; margin-right: 7px; border-radius: 50%; background: var(--accent-solid, #0d9488); }
+.nc-slab-row, .nc-rows > div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; font-size: 0.83rem; color: var(--text-secondary); }
+.nc-slab-row > * { flex: 1; } .nc-slab-row > :not(:first-child) { text-align: right; }
+.nc-slab-row, .nc-rows dd { font-family: var(--font-mono); font-size: 0.79rem; }
+.nc-rows { margin: 12px 0 0; }
+.nc-rows > div { border-top: 1px solid var(--border-light); padding: 8px 0; }
+.nc-rows dd { margin: 0; text-align: right; font-weight: 700; color: var(--text-primary); }
+
+.co-color { margin-top: 9px; }
+.co-brush { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.co-brush .range { flex: 1; }
+.co-inner canvas { display: block; max-width: 100%; max-height: 440px; width: auto; height: auto; }
+.co-after canvas { width: 100%; height: 100%; }
+.co-checks { background: repeating-conic-gradient(#d4d9e1 0 25%, #fff 0 50%) 0 0 / 18px 18px; }
+.co-paint { position: absolute; inset: 0; cursor: none; touch-action: none; overflow: hidden; }
+.co-cursor { position: absolute; transform: translate(-50%, -50%); border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55); pointer-events: none; }
+.co-id { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 24px; padding: 18px 0 4px; }
+.co-id figure { margin: 0; text-align: center; min-width: 0; }
+.co-id canvas { display: block; width: 100%; height: auto; border: 1px solid var(--border-light); border-radius: 4px; }
+.co-id figcaption { margin-top: 8px; font-size: 0.78rem; font-weight: 600; color: var(--text-tertiary); }
+#co-one { width: 210px; max-width: 100%; }
+#co-one canvas { cursor: move; touch-action: none; }
+.co-sheet { flex: 1 1 300px; max-width: 480px; }
+
+.oc-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; height: 68vh; min-height: 420px; }
+.oc-view { overflow: auto; border: 1px solid var(--border-light); border-radius: var(--radius-md); background: var(--bg-subtle); }
+.oc-page { position: relative; cursor: pointer; }
+.oc-page img { display: block; width: 100%; height: auto; }
+.oc-mark { position: absolute; border-radius: 3px; background: rgba(250, 204, 21, 0.38); box-shadow: 0 0 0 2px #f59e0b; pointer-events: none; }
+.oc-side { min-height: 0; }
+.oc-text { height: 100%; overflow: auto; padding: 14px 16px; border: 1px solid var(--border-light); border-radius: var(--radius-md); background: var(--bg-surface); color: var(--text-primary); font-size: 1rem; line-height: 1.8; }
+.oc-text:focus { outline: 2px solid var(--accent-solid, var(--brand-primary)); outline-offset: -1px; }
+.oc-text p { margin: 0 0 0.45em; }
+.oc-text .low { text-decoration: underline; text-decoration-color: #f59e0b; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.oc-text .on { border-radius: 3px; background: rgba(250, 204, 21, 0.38); }
+@media (max-width: 720px) { .oc-split { grid-template-columns: minmax(0, 1fr); height: auto; } .oc-view { max-height: 46vh; } .oc-text { height: 46vh; } }
+
 /* ==========================================================================
    Enhanced Pro Controls (Quick Chips, Split Scissors, Batch Strip, BS Calendar)
    ========================================================================== */
@@ -2656,6 +2732,16 @@ body.fc-is-sorting * {
 }
 
 /* PDF to Word Rich Layout Preview */
+.ex-note {
+  margin-bottom: 8px;
+  padding: 9px 12px;
+  border-left: 3px solid var(--warning);
+  border-radius: 6px;
+  background: var(--warning-bg);
+  color: var(--text-primary);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
 .docx-pv-sheet {
   max-height: 460px;
   padding: 20px 24px;

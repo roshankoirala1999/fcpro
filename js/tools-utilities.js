@@ -1573,6 +1573,8 @@
     };
   }
 
+  FCPro.dates = { adToBs, bsToAd, parseYMD, BS_MONTH_DAYS };
+
   FCPro.utilityTools = {
     'date-converter': (r, c) => mountDateConverter(r, c),
     'financial-calc': (r, c) => mountFinancialCalc(r, c)

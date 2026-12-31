@@ -1135,6 +1135,27 @@
     return outputs;
   }
 
+  /* Some fonts (common with Nepali text) don't say which letter a glyph is, and PDF.js
+     then returns control characters. Those are illegal inside a .docx and make Word refuse
+     the file, so show each unreadable glyph as a visible box instead. */
+  const UNREADABLE_MARK = '\u25A1';
+  function cleanPdfText(str) {
+    return String(str || '')
+      .replace(/[\t\n\r]/g, ' ')
+      .replace(/[\u0000-\u001F\u007F-\u009F\uFFFD\uFFFE\uFFFF]/g, UNREADABLE_MARK)
+      .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/g, `$1${UNREADABLE_MARK}`);
+  }
+  const countUnreadable = (str) => String(str || '').split(UNREADABLE_MARK).length - 1;
+
+  /* PDF.js reports some joined Nepali letters (न् in न्य) as zero-width and then adds a space
+     that is not in the document. Drops those spaces; items must still be in document order. */
+  function dropFalseGaps(items) {
+    return items.filter((it, i) => {
+      const prev = items[i - 1];
+      return !(prev && !prev.width && !String(it.str).trim() && /[\u0900-\u097F]/.test(prev.str));
+    });
+  }
+
   async function extractTextFromPdf(file, options = {}, onProgress) {
     const { pageRange = 'all' } = options;
     const pdfDoc = await loadPdfJsDoc(file);
@@ -1148,11 +1169,11 @@
 
       const page = await pdfDoc.getPage(pageNum);
       const tc = await page.getTextContent();
-      const items = tc.items
-        .filter(it => typeof it.str === 'string' && it.str.length > 0)
+      const items = dropFalseGaps(tc.items.filter(it => typeof it.str === 'string' && it.str.length > 0))
         .map(it => ({
-          str: it.str,
-          x: Math.round(it.transform[4]),
+          str: cleanPdfText(it.str),
+          x: it.transform[4],
+          w: it.width || 0,
           y: Math.round(it.transform[5]),
           h: Math.abs(it.transform[3]) || Math.abs(it.height) || 10
         }));
@@ -1166,10 +1187,16 @@
       }
       const textLines = lines.map(line => {
         line.items.sort((a, b) => a.x - b.x);
-        return line.items.map(it => it.str).join(' ').replace(/\s+/g, ' ').trim();
+        // Pieces that touch belong to one word (Nepali words often arrive letter by letter)
+        return line.items.map((it, k) => {
+          const prev = line.items[k - 1];
+          const touching = prev && it.x - (prev.x + prev.w) <= (prev.w ? it.h * 0.17 : it.h);
+          return (touching || !prev ? '' : ' ') + it.str;
+        }).join('').replace(/\s+/g, ' ').trim();
       }).filter(Boolean);
 
-      pagesData.push({ pageNumber: pageNum, lines: textLines, text: textLines.join('\n') });
+      const text = textLines.join('\n');
+      pagesData.push({ pageNumber: pageNum, lines: textLines, text, unreadableCount: countUnreadable(text) });
     }
     await pdfDoc.destroy?.();
     return pagesData;
@@ -1228,28 +1255,29 @@
     return [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
   }
 
-  function extractVectorPrimitives(opList, pdfjsLib, pageW, pageH) {
+  function extractVectorPrimitives(opList, pdfjsLib, pageW, pageH, baseMatrix) {
     const OPS = pdfjsLib.OPS || {};
     const hLines = [];
     const vLines = [];
     const fills = [];
+    const shortBars = []; // rules too short for a table, e.g. the bar of a small fraction
+    let imageArea = 0;
     const stack = [];
-    let ctm = [1, 0, 0, 1, 0, 0];
+    let ctm = baseMatrix.slice(); // maps PDF units straight to upright, top-down page units
     let fillHex = '000000';
     let strokeHex = '000000';
     let curPath = [];
     let curPt = [0, 0];
 
-    const toTopDown = (x, y) => {
-      const [px, py] = applyMatPt(ctm, x, y);
-      return [px, pageH - py];
-    };
+    const toTopDown = (x, y) => applyMatPt(ctm, x, y);
 
     const pushSeg = (x1, y1, x2, y2, color) => {
       const dx = Math.abs(x2 - x1);
       const dy = Math.abs(y2 - y1);
       if (dy <= 2.5 && dx >= 14) {
         hLines.push({ y: (y1 + y2) / 2, x1: Math.min(x1, x2), x2: Math.max(x1, x2), color });
+      } else if (dy <= 1 && dx >= 4) {
+        shortBars.push({ y: (y1 + y2) / 2, x1: Math.min(x1, x2), x2: Math.max(x1, x2) });
       } else if (dx <= 2.5 && dy >= 12) {
         vLines.push({ x: (x1 + x2) / 2, y1: Math.min(y1, y2), y2: Math.max(y1, y2), color });
       }
@@ -1266,6 +1294,10 @@
       const h = y2 - y1;
       if (w < 0.5 && h < 0.5) return;
 
+      if (doFill && h <= 1.5 && w >= 4 && w < 14) {
+        shortBars.push({ y: (y1 + y2) / 2, x1, x2 });
+        return;
+      }
       // Thin filled rectangles are often drawn as table rules/borders
       if (doFill && h <= 3.5 && w >= 14) {
         hLines.push({ y: (y1 + y2) / 2, x1, x2, color: fillHex });
@@ -1360,10 +1392,16 @@
         flushPath(true, true);
       } else if (fn === OPS.endPath) {
         curPath = [];
+      } else if (fn === OPS.paintImageXObject || fn === OPS.paintInlineImageXObject || fn === OPS.paintImageMaskXObject) {
+        // Images are painted into the unit square of the current matrix
+        const a = toTopDown(0, 0), b = toTopDown(1, 1);
+        const w = Math.min(pageW, Math.max(a[0], b[0])) - Math.max(0, Math.min(a[0], b[0]));
+        const h = Math.min(pageH, Math.max(a[1], b[1])) - Math.max(0, Math.min(a[1], b[1]));
+        if (w > 0 && h > 0) imageArea += w * h;
       }
     }
 
-    return { hLines, vLines, fills };
+    return { hLines, vLines, fills, shortBars, imageShare: imageArea / Math.max(1, pageW * pageH) };
   }
 
   function merge1DSegments(segs, axis) {
@@ -1513,6 +1551,35 @@
         rows.push({ y1: ry1, y2: ry2, cells });
       }
 
+      // Cells merged downwards: no rule is drawn between two stacked cells of the same width
+      const hasHBorder = (y, cx1, cx2) => {
+        const midX = (cx1 + cx2) / 2;
+        return compH.some(h => Math.abs(h.y - y) <= 5 && h.x1 <= midX && h.x2 >= midX);
+      };
+      for (let r = 0; r < rows.length; r++) {
+        for (const cell of rows[r].cells) {
+          cell.rowSpan = 1;
+          for (let n = r + 1; n < rows.length; n++) {
+            const below = rows[n].cells.find(c => c.col === cell.col && c.colSpan === cell.colSpan);
+            if (!below || hasHBorder(rows[n].y1, cell.x1, cell.x2)) break;
+            rows[n].cells.splice(rows[n].cells.indexOf(below), 1);
+            cell.rowSpan++;
+            cell.y2 = rows[n].y2;
+            cell.innerBars += below.innerBars;
+            cell.bgHex = cell.bgHex || below.bgHex;
+          }
+        }
+      }
+      // A row swallowed whole by the cells above it is not a row of its own
+      for (let r = rows.length - 1; r > 0; r--) {
+        if (rows[r].cells.length) continue;
+        for (let up = 0; up < r; up++) {
+          for (const cell of rows[up].cells) if (up + cell.rowSpan > r) cell.rowSpan--;
+        }
+        rows[r - 1].y2 = rows[r].y2;
+        rows.splice(r, 1);
+      }
+
       tables.push({
         type: 'table',
         x1, y1, x2, y2,
@@ -1582,6 +1649,75 @@
     return false;
   }
 
+  /* Formulas in running text: a short bar with text sitting just above and just below it is a
+     fraction. Returns the area of each one, grown over the symbols that belong to it. */
+  function findFormulaRegions(bars, items, pageW) {
+    const visible = items.filter(it => it.str.trim());
+    const box = it => ({ x1: it.x, x2: it.x + it.w, y1: it.y - it.fontSize * 0.95, y2: it.y + it.fontSize * 0.3 });
+    const regions = [];
+    for (const bar of bars) {
+      if (bar.x2 - bar.x1 > pageW * 0.6) continue;
+      const inside = it => it.x >= bar.x1 - 3 && it.x + it.w <= bar.x2 + 3;
+      // An underline hugs its text (gap under ~0.2em); a numerator sits clear of the bar
+      const above = visible.filter(it => inside(it) && bar.y - it.y >= it.fontSize * 0.2 && bar.y - it.y <= it.fontSize * 1.1);
+      const below = visible.filter(it => inside(it) && it.y - bar.y >= it.fontSize * 0.6 && it.y - bar.y <= it.fontSize * 1.5);
+      if (!above.length || !below.length) continue;
+
+      const reg = { x1: bar.x1, x2: bar.x2, y1: bar.y - 1, y2: bar.y + 1, items: new Set() };
+      const take = it => {
+        const b = box(it);
+        reg.items.add(it);
+        reg.x1 = Math.min(reg.x1, b.x1); reg.x2 = Math.max(reg.x2, b.x2);
+        reg.y1 = Math.min(reg.y1, b.y1); reg.y2 = Math.max(reg.y2, b.y2);
+      };
+      [...above, ...below].forEach(take);
+      for (let grew = true; grew;) {
+        grew = false;
+        for (const it of visible) {
+          if (reg.items.has(it)) continue;
+          const b = box(it);
+          const midY = (b.y1 + b.y2) / 2;
+          if (midY > reg.y1 && midY < reg.y2 && b.x1 <= reg.x2 + it.fontSize * 1.5 && b.x2 >= reg.x1 - it.fontSize * 1.5) {
+            take(it);
+            grew = true;
+          }
+        }
+      }
+      regions.push(reg);
+    }
+
+    // Two fractions in one equation give two overlapping areas; keep one
+    regions.sort((a, b) => a.y1 - b.y1);
+    const merged = [];
+    for (const reg of regions) {
+      const hit = merged.find(m => reg.x1 <= m.x2 && reg.x2 >= m.x1 && reg.y1 <= m.y2 && reg.y2 >= m.y1);
+      if (!hit) { merged.push(reg); continue; }
+      hit.x1 = Math.min(hit.x1, reg.x1); hit.x2 = Math.max(hit.x2, reg.x2);
+      hit.y1 = Math.min(hit.y1, reg.y1); hit.y2 = Math.max(hit.y2, reg.y2);
+      reg.items.forEach(it => hit.items.add(it));
+    }
+    return merged;
+  }
+
+  /* Rotation that makes most of the text on a page read left to right. */
+  function uprightRotation(page, textItems, pdfjsLib) {
+    const vp = page.getViewport({ scale: 1 });
+    const votes = [0, 0, 0, 0];
+    for (const it of textItems) {
+      if (typeof it.str !== 'string' || !it.str.trim()) continue;
+      const m = pdfjsLib.Util.transform(vp.transform, it.transform);
+      const quarter = Math.round(Math.atan2(m[1], m[0]) / (Math.PI / 2));
+      votes[(quarter + 4) % 4] += it.str.length;
+    }
+    return normalizeAngle(-90 * votes.indexOf(Math.max(...votes)));
+  }
+
+  async function canvasToImage(canvas, type, quality) {
+    const blob = await new Promise(res => canvas.toBlob(res, type, quality));
+    if (!blob) throw new Error('Could not create a page picture.');
+    return { bytes: new Uint8Array(await blob.arrayBuffer()), dataUrl: canvas.toDataURL(type, quality) };
+  }
+
   async function extractStructuredPdfPages(file, options = {}, onProgress) {
     const { pageRange = 'all', mode = 'layout' } = options; // 'layout' | 'hybrid' | 'text'
     const pdfjsLib = getPdfJs();
@@ -1595,20 +1731,23 @@
       if (i % 2 === 0) await yieldToUI();
 
       const page = await pdfDoc.getPage(pageNum);
-      const vp = page.getViewport({ scale: 1.0 });
+      const tc = await page.getTextContent();
+      const textLength = tc.items.reduce((s, it) => s + (it.str || '').trim().length, 0);
+      // Plain text needs the drawing commands only to tell a scan from a blank page
+      const opList = mode === 'text' && textLength >= 25 ? { fnArray: [], argsArray: [] } : await page.getOperatorList();
+      const extraRotation = uprightRotation(page, tc.items, pdfjsLib);
+      const vp = page.getViewport({ scale: 1.0, rotation: normalizeAngle((page.rotate || 0) + extraRotation) });
       const pageW = vp.width;
       const pageH = vp.height;
-
-      const opList = mode === 'text' ? null : await page.getOperatorList();
-      const tc = await page.getTextContent();
+      const renderPage = async (scale) => (await renderPdfPageToCanvas(pdfDoc, pageNum, { scale, rotation: extraRotation, background: '#FFFFFF' })).canvas;
 
       // Build rich text items with real embedded font bold/italic detection
       const rawItems = [];
-      for (const it of tc.items) {
-        if (typeof it.str !== 'string' || !it.str.length) continue;
-        const tx = it.transform[4];
-        const ty = pageH - it.transform[5];
-        const fontSize = Math.hypot(it.transform[2], it.transform[3]) || Math.abs(it.height) || 10;
+      for (const it of dropFalseGaps(tc.items.filter(t => typeof t.str === 'string' && t.str.length))) {
+        const m = pdfjsLib.Util.transform(vp.transform, it.transform);
+        const tx = m[4];
+        const ty = m[5];
+        const fontSize = Math.hypot(m[2], m[3]) || Math.abs(it.height) || 10;
         const w = Math.abs(it.width) || (it.str.length * fontSize * 0.5);
         let realFontName = it.fontName || '';
         try {
@@ -1619,7 +1758,23 @@
         const fontTag = `${realFontName} ${styleFam}`;
         const bold = /bold|black|heavy|demi|semi|medi|cmbx|bx\d|\bbd\b/i.test(fontTag);
         const italic = /italic|oblique|slant|cmmi|cmti|\bit\b/i.test(fontTag);
-        rawItems.push({ str: it.str, x: tx, y: ty, w, fontSize, bold, italic, color: null });
+        rawItems.push({ str: cleanPdfText(it.str), x: tx, y: ty, w, fontSize, bold, italic, color: null });
+      }
+
+      const { hLines, vLines, fills, shortBars, imageShare } = extractVectorPrimitives(opList, pdfjsLib, pageW, pageH, vp.transform);
+      const unreadableCount = rawItems.reduce((s, it) => s + countUnreadable(it.str), 0);
+      // A scan is a picture with no text behind it, or only a stray stamp or page number
+      const isScan = imageShare > 0 && (textLength === 0 || (imageShare >= 0.6 && textLength < 25));
+
+      if (isScan && mode === 'hybrid') {
+        const shot = await canvasToImage(await renderPage(2), 'image/jpeg', 0.85);
+        const text = groupItemsIntoStyledLines(rawItems).map(l => l.text).join('\n');
+        pagesData.push({
+          pageNumber: pageNum, pageW, pageH,
+          blocks: [{ type: 'image', y: 0, ...shot, w: pageW, h: pageH, alt: `Scanned page ${pageNum}` }],
+          lines: text ? text.split('\n') : [], text, tableCount: 0, formulaCellCount: 0, unreadableCount, isScan
+        });
+        continue;
       }
 
       if (mode === 'text') {
@@ -1633,32 +1788,33 @@
           lines: textLines,
           text: textLines.join('\n'),
           tableCount: 0,
-          formulaCellCount: 0
+          formulaCellCount: 0,
+          unreadableCount,
+          isScan
         });
         continue;
       }
 
-      const { hLines, vLines, fills } = extractVectorPrimitives(opList, pdfjsLib, pageW, pageH);
       const tables = detectBorderedTables(hLines, vLines, fills, pageW);
 
       // Partition text items into table cells vs flowing body items
-      const freeItems = [];
+      let freeItems = [];
       for (const it of rawItems) {
         const cx = it.x + it.w / 2;
         const cy = it.y - it.fontSize * 0.35;
-        let placed = false;
-        for (const tbl of tables) {
-          if (cx >= tbl.x1 - 3 && cx <= tbl.x2 + 3 && cy >= tbl.y1 - 3 && cy <= tbl.y2 + 3) {
+        const cellAt = (slack) => {
+          for (const tbl of tables) {
             for (const row of tbl.rows) {
-              if (cy >= row.y1 - 3 && cy <= row.y2 + 3) {
-                const cell = row.cells.find(cl => cx >= cl.x1 - 3 && cx <= cl.x2 + 3);
-                if (cell) { cell.items.push(it); placed = true; break; }
+              for (const cell of row.cells) {
+                if (cx >= cell.x1 - slack && cx <= cell.x2 + slack && cy >= cell.y1 - slack && cy <= cell.y2 + slack) return cell;
               }
             }
-            if (placed) break;
           }
-        }
-        if (!placed) freeItems.push(it);
+          return null;
+        };
+        const cell = cellAt(0) || cellAt(3);
+        if (cell) cell.items.push(it);
+        else freeItems.push(it);
       }
 
       // Render high-DPI page canvas ONLY if hybrid mode actually detects complex formula cells
@@ -1674,9 +1830,29 @@
         }
       }
 
-      if (mode === 'hybrid' && formulaCellCount > 0) {
+      const inTable = b => tables.some(t => b.y >= t.y1 - 3 && b.y <= t.y2 + 3 && b.x2 >= t.x1 && b.x1 <= t.x2);
+      const formulaRegions = mode === 'hybrid'
+        ? findFormulaRegions([...hLines, ...shortBars].filter(b => !inTable(b)), freeItems, pageW)
+        : [];
+      const formulaBlocks = [];
+
+      if (mode === 'hybrid' && (formulaCellCount > 0 || formulaRegions.length > 0)) {
         const snapScale = 2.5;
-        const { canvas: pageCanvas } = await renderPdfPageToCanvas(pdfDoc, pageNum, { scale: snapScale, background: '#FFFFFF' });
+        const pageCanvas = await renderPage(snapScale);
+
+        for (const reg of formulaRegions) {
+          const pad = 3;
+          const x = Math.max(0, reg.x1 - pad), y = Math.max(0, reg.y1 - pad);
+          const w = Math.min(pageW, reg.x2 + pad) - x, h = Math.min(pageH, reg.y2 + pad) - y;
+          const crop = document.createElement('canvas');
+          crop.width = Math.max(8, Math.round(w * snapScale));
+          crop.height = Math.max(8, Math.round(h * snapScale));
+          crop.getContext('2d').drawImage(pageCanvas, x * snapScale, y * snapScale, w * snapScale, h * snapScale, 0, 0, crop.width, crop.height);
+          const text = groupItemsIntoStyledLines([...reg.items]).map(l => l.text).join(' ');
+          const centred = Math.abs((reg.x1 + reg.x2) / 2 - pageW / 2) <= 22;
+          formulaBlocks.push({ type: 'image', y: reg.y1, ...(await canvasToImage(crop, 'image/png')), w, h, align: centred ? 'center' : 'left', alt: `Formula: ${text}`, text });
+          freeItems = freeItems.filter(it => !reg.items.has(it));
+        }
         for (const tbl of tables) {
           for (const row of tbl.rows) {
             for (const cell of row.cells) {
@@ -1772,10 +1948,10 @@
         }
       }
 
-      const blocks = [...flowBlocks, ...tables].sort((a, b) => (a.y ?? a.y1) - (b.y ?? b.y1));
+      const blocks = [...flowBlocks, ...formulaBlocks, ...tables].sort((a, b) => (a.y ?? a.y1) - (b.y ?? b.y1));
       const allTextLines = [];
       for (const b of blocks) {
-        if (b.type === 'paragraph') allTextLines.push(b.text);
+        if (b.type === 'paragraph' || b.type === 'image') allTextLines.push(b.text);
         else if (b.type === 'table') {
           for (const row of b.rows) {
             allTextLines.push(row.cells.map(c => c.text.replace(/\n/g, ' ')).join(' | '));
@@ -1791,7 +1967,9 @@
         lines: allTextLines,
         text: allTextLines.join('\n'),
         tableCount: tables.length,
-        formulaCellCount
+        formulaCellCount: formulaCellCount + formulaRegions.length,
+        unreadableCount,
+        isScan
       });
     }
 
@@ -1829,7 +2007,8 @@
         italics: !!r.italic,
         size: Math.max(14, Math.min(72, Math.round((r.fontSize || fallbackSize) * 2))),
         color: r.color || undefined,
-        font: 'Calibri'
+        // Word picks the "cs" font for Devanagari; Calibri has no Nepali letters
+        font: { ascii: 'Calibri', hAnsi: 'Calibri', eastAsia: 'Calibri', cs: 'Nirmala UI' }
       }));
     };
 
@@ -1855,6 +2034,19 @@
               after: blk.heading ? 100 : 110
             },
             children: makeRuns(blk.runs)
+          }));
+        } else if (blk.type === 'image') {
+          // Page units are points and Word pictures are sized in pixels (96 per inch).
+          // Keep inside the printable area so a scanned page stays on one page.
+          const fit = Math.min(96 / 72, 660 / blk.w, 940 / blk.h);
+          children.push(new Paragraph({
+            alignment: mapAlign(blk.align),
+            spacing: { before: 0, after: 0 },
+            children: [new ImageRun({
+              data: blk.bytes,
+              transformation: { width: Math.round(blk.w * fit), height: Math.round(blk.h * fit) },
+              altText: { title: blk.alt, description: blk.alt, name: blk.alt }
+            })]
           }));
         } else if (blk.type === 'table') {
           const docxRows = blk.rows.map((row, rIdx) => {
@@ -1892,6 +2084,7 @@
 
                 return new TableCell({
                   columnSpan: cell.colSpan > 1 ? cell.colSpan : undefined,
+                  rowSpan: cell.rowSpan > 1 ? cell.rowSpan : undefined,
                   width: { size: Math.max(5, Math.min(100, spanPct)), type: WidthType.PERCENTAGE },
                   shading: cell.bgHex ? { type: ShadingType.CLEAR, fill: cell.bgHex, color: 'auto' } : undefined,
                   verticalAlign: VerticalAlign.CENTER,

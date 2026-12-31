@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Toolkit Pro — Multi-Page Clean URL Static Generator
- * Generates root index.html + 26 dedicated <tool-id>/index.html pages
+ * Generates root index.html + one dedicated <tool-id>/index.html page per catalog tool
  * so every tool has its own custom URL (e.g. /date-converter/, /watermark-pdf/)
  * and browser Back/Forward works natively across Netlify, GitHub Pages, and local servers.
  */
@@ -33,7 +33,9 @@ const CDN = {
   docx:     'https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js',
   chartJs:  'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js',
   jsPdf:    'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',
-  autoTbl:  'https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.25/jspdf.plugin.autotable.min.js'
+  autoTbl:  'https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.25/jspdf.plugin.autotable.min.js',
+  zxing:    'https://cdn.jsdelivr.net/npm/zxing-wasm@3.1.9/dist/iife/reader/index.js',
+  tess:     'https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js'
 };
 
 const CONVERT_TOOL_IDS = new Set([
@@ -46,6 +48,8 @@ function escapeAttr(str) {
   return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+const usedScripts = new Set();
+
 function getToolScripts(toolId, base) {
   const cdns = [];
   const locals = ['js/utils.js', 'js/catalog.js'];
@@ -55,6 +59,21 @@ function getToolScripts(toolId, base) {
   } else if (toolId === 'financial-calc') {
     cdns.push(CDN.chartJs, CDN.jsPdf, CDN.autoTbl);
     locals.push('js/tools-utilities.js', 'js/app.js');
+  } else if (toolId === 'nepali-unicode') {
+    cdns.push(CDN.jszip, CDN.docx);
+    locals.push('js/ui-widgets.js', 'js/data/nepali-words.js', 'js/nepali-text.js', 'js/tools-nepali.js', 'js/app.js');
+  } else if (toolId === 'qr-studio') {
+    cdns.push(CDN.pdfLib, CDN.pdfJs, CDN.jszip, CDN.zxing);
+    locals.push('js/pdf-engine.js', 'js/ui-widgets.js', 'js/vendor/qrcodegen.js', 'js/tools-qr.js', 'js/app.js');
+  } else if (toolId === 'nepal-calculator') {
+    cdns.push(CDN.jsPdf, CDN.autoTbl);
+    locals.push('js/data/nepal-tax.js', 'js/tools-nepal-calc.js', 'js/app.js');
+  } else if (toolId === 'background-remover') {
+    cdns.push(CDN.pdfLib, CDN.pdfJs, CDN.jszip);
+    locals.push('js/pdf-engine.js', 'js/ui-widgets.js', 'js/tools-cutout.js', 'js/app.js');
+  } else if (toolId === 'ocr-text') {
+    cdns.push(CDN.pdfLib, CDN.pdfJs, CDN.jszip, CDN.docx, CDN.tess);
+    locals.push('js/pdf-engine.js', 'js/ui-widgets.js', 'js/tools-ocr.js', 'js/app.js');
   } else if (toolId === 'compare-pdf') {
     cdns.push(CDN.pdfLib, CDN.pdfJs, CDN.jszip);
     locals.push('js/pdf-engine.js', 'js/ui-widgets.js', 'js/tools-compare.js', 'js/app.js');
@@ -75,6 +94,7 @@ function getToolScripts(toolId, base) {
     locals.push('js/pdf-engine.js', 'js/visual-editor.js', 'js/ui-widgets.js', 'js/tools-pdf.js', 'js/app.js');
   }
 
+  locals.forEach(src => usedScripts.add(src));
   return [
     ...cdns.map(src => `  <script src="${src}" defer></script>`),
     ...(cdns.length ? [''] : []),
@@ -434,6 +454,17 @@ for (const tool of TOOLS) {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'index.html'), buildToolHtml(tool), 'utf8');
 }
+
+// Offline support: the service worker keeps these files, so every tool opens without internet
+const workers = fs.readdirSync(path.join(ROOT, 'js/workers')).filter(f => f.endsWith('.js')).sort().map(f => `js/workers/${f}`);
+const ownFiles = ['./', 'css/tokens.css', 'css/styles.css', ...[...usedScripts].sort(), ...workers, ...TOOLS.map(t => `${t.id}/`)];
+const libraries = [...Object.values(CDN), 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'];
+const swSource = fs.readFileSync(path.join(__dirname, 'sw-template.js'), 'utf8');
+const version = require('crypto').createHash('sha256').update(swSource + ownFiles + libraries).digest('hex').slice(0, 10);
+fs.writeFileSync(path.join(ROOT, 'sw.js'), swSource
+  .replace('__VERSION__', version)
+  .replace('__OWN__', JSON.stringify(ownFiles, null, 2))
+  .replace('__LIBRARIES__', JSON.stringify(libraries, null, 2)), 'utf8');
 
 console.log(`Generated index.html + ${TOOLS.length} dedicated tool pages:`);
 console.log(TOOLS.map(t => `  /${t.id}/index.html`).join('\n'));

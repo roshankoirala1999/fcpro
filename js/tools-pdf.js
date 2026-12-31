@@ -2672,12 +2672,16 @@
           if (blk.heading === 1) parts.push(`<h2 class="docx-pv-h1" style="${alignStyle}">${inner}</h2>`);
           else if (blk.heading === 2) parts.push(`<h3 class="docx-pv-h2" style="${alignStyle}">${inner}</h3>`);
           else parts.push(`<p class="docx-pv-p" style="${alignStyle}">${inner}</p>`);
+        } else if (blk.type === 'image') {
+          const alignStyle = blk.align === 'center' ? 'text-align:center;' : '';
+          parts.push(`<p class="docx-pv-p" style="${alignStyle}"><img src="${blk.dataUrl}" alt="${escapeHtml(blk.alt)}" style="width:${Math.round(blk.w * 96 / 72)}px;max-width:100%;height:auto;"></p>`);
         } else if (blk.type === 'table') {
           const rowsHtml = blk.rows.map((row, rIdx) => {
             const isHdr = rIdx === 0 && row.cells.some(c => c.bgHex || (c.lines.length && c.lines.every(l => l.allBold)));
             const tag = isHdr ? 'th' : 'td';
             const cellsHtml = row.cells.map(cell => {
               const spanAttr = cell.colSpan > 1 ? ` colspan="${cell.colSpan}"` : '';
+              const rowSpanAttr = cell.rowSpan > 1 ? ` rowspan="${cell.rowSpan}"` : '';
               const bgStyle = cell.bgHex ? `background:#${escapeHtml(cell.bgHex)};color:#0f172a;` : '';
               let bodyHtml = '';
               if (docxMode === 'hybrid' && cell.formulaDataUrl) {
@@ -2685,7 +2689,7 @@
               } else if (cell.lines && cell.lines.length) {
                 bodyHtml = cell.lines.map(l => `<div>${renderRunsHtml(l.runs, q)}</div>`).join('');
               }
-              return `<${tag}${spanAttr} style="${bgStyle}">${bodyHtml}</${tag}>`;
+              return `<${tag}${spanAttr}${rowSpanAttr} style="${bgStyle}">${bodyHtml}</${tag}>`;
             }).join('');
             return `<tr>${cellsHtml}</tr>`;
           }).join('');
@@ -2693,6 +2697,22 @@
         }
       }
       return parts.join('');
+    };
+
+    /* Tells the user when part of the PDF could not become editable text. */
+    const extractionNotes = () => {
+      const notes = [];
+      const scans = cachedPages.filter(p => p.isScan || (!isDocx && !p.text.trim())).map(p => p.pageNumber);
+      if (scans.length) {
+        const which = `${scans.length === 1 ? 'Page' : 'Pages'} ${scans.length > 8 ? `${scans.slice(0, 8).join(', ')}…` : scans.join(', ')}`;
+        const has = scans.length === 1 ? 'has' : 'have';
+        notes.push(isDocx && docxMode === 'hybrid'
+          ? `${which} ${has} no readable text, so the Word file will hold a picture of the page.`
+          : `${which} ${has} no readable text. ${scans.length === 1 ? 'It' : 'They'} may be scanned or blank.`);
+      }
+      const unreadable = cachedPages.reduce((s, p) => s + (p.unreadableCount || 0), 0);
+      if (unreadable) notes.push(`${unreadable} letter${unreadable === 1 ? '' : 's'} could not be read because of the font inside this PDF. ${unreadable === 1 ? 'It is' : 'They are'} shown as □. Please check the text.`);
+      return notes.map(n => `<div class="ex-note" role="status">${escapeHtml(n)}</div>`).join('');
     };
 
     const renderLiveOutput = () => {
@@ -2709,18 +2729,18 @@
       if (statsEl) {
         const extra = [];
         if (isDocx && docxMode !== 'text' && totalTables > 0) extra.push(`${totalTables} table${totalTables > 1 ? 's' : ''}`);
-        if (isDocx && docxMode === 'hybrid' && totalFormulas > 0) extra.push(`${totalFormulas} formula cell${totalFormulas > 1 ? 's' : ''}`);
+        if (isDocx && docxMode === 'hybrid' && totalFormulas > 0) extra.push(`${totalFormulas} formula${totalFormulas > 1 ? 's' : ''}`);
         if (q) extra.push(`${matchCount} match${matchCount === 1 ? '' : 'es'}`);
         statsEl.textContent = `${wordCount.toLocaleString()} words${extra.length ? ' · ' + extra.join(' · ') : ''}`;
       }
 
       if (isDocx) {
         const hdrs = panel.querySelector('#ex-hdrs')?.checked;
-        box.innerHTML = `<div class="md-preview docx-pv-sheet">${cachedPages.map(p => renderRichPageHtml(p, q, hdrs)).join('<hr class="docx-pv-sep">')}</div>`;
+        box.innerHTML = `${extractionNotes()}<div class="md-preview docx-pv-sheet">${cachedPages.map(p => renderRichPageHtml(p, q, hdrs)).join('<hr class="docx-pv-sep">')}</div>`;
       } else {
         const formatted = pdf.formatExtractedPages(cachedPages, fmt);
         const filtered = q ? formatted.content.split('\n').filter(ln => ln.toLowerCase().includes(q.toLowerCase())).join('\n') : formatted.content;
-        box.innerHTML = `
+        box.innerHTML = `${extractionNotes()}
           <div class="toolbar-strip" style="margin-bottom:8px;">
             <span class="fmt-chip">${formatted.ext.toUpperCase()} · ${formatted.content.length.toLocaleString()} chars</span>
             <button type="button" class="btn btn-secondary btn-xs" id="ex-copy">Copy</button>

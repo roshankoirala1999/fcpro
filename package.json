@@ -1,0 +1,31 @@
+{
+  "name": "toolkit-pro",
+  "private": true,
+  "description": "Developer tooling for Toolkit Pro. The site itself is static and needs no build step.",
+  "scripts": {
+    "pages": "node scripts/generate-pages.js",
+    "manual": "node scripts/generate-manual.js",
+    "test": "node --test tests/unit.test.js tests/browser.test.js tests/apps.test.js"
+  },
+  "devDependencies": {
+    "@fontsource/noto-sans-devanagari": "5.3.2",
+    "@mediapipe/tasks-vision": "1.5.0",
+    "@tesseract.js-data/eng": "1.0.0",
+    "@tesseract.js-data/nep": "1.0.0",
+    "chart.js": "4.4.0",
+    "docx": "8.5.0",
+    "jspdf": "2.5.1",
+    "jspdf-autotable": "3.5.25",
+    "jszip": "3.10.1",
+    "mammoth": "1.11.0",
+    "marked": "4.3.0",
+    "onnxruntime-web": "1.31.1",
+    "pdf-lib": "1.17.1",
+    "pdfjs-dist": "3.11.174",
+    "playwright": "1.63.0",
+    "sortablejs": "1.15.0",
+    "tesseract.js": "7.0.0",
+    "xlsx": "0.18.5",
+    "zxing-wasm": "3.1.9"
+  }
+}

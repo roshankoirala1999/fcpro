@@ -382,7 +382,7 @@
     if (!mount) return;
     mount.innerHTML = '';
 
-    const registry = { ...(FCPro.pdfTools || {}), ...(FCPro.convertTools || {}), ...(FCPro.utilityTools || {}) };
+    const registry = { ...(FCPro.pdfTools || {}), ...(FCPro.convertTools || {}), ...(FCPro.utilityTools || {}), ...(FCPro.extraTools || {}) };
     const mounter = registry[toolId];
     if (mounter) {
       const cleanup = mounter(mount, {
@@ -603,6 +603,18 @@
       renderCategoryTabs();
       renderToolDirectory();
     }
+  }
+
+  // Offline support (not available when the site is opened as a local file)
+  const siteRoot = document.currentScript?.src ? new URL('../', document.currentScript.src).href : null;
+  if (siteRoot && 'serviceWorker' in navigator && global.isSecureContext && /^https?:$/.test(global.location.protocol)) {
+    global.addEventListener('load', async () => {
+      try {
+        await navigator.serviceWorker.register(`${siteRoot}sw.js`);
+        const ready = await navigator.serviceWorker.ready;
+        if (!navigator.connection?.saveData) ready.active?.postMessage('save-libraries');
+      } catch (_) {}
+    });
   }
 
   FCPro.app = { openTool: navigateToTool, goHome, startNew: startNewTool, routeSmartFiles, toolUrl, homeUrl };
