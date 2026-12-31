@@ -18,6 +18,7 @@
   const ui = FCPro.ui;
 
   const SPLIT_COLORS = ['#ff4757', '#2563eb', '#059669', '#f59e0b', '#7c3aed', '#0ea5e9', '#ec4899', '#0d9488'];
+  const fmtPages = (n) => `${n} ${n === 1 ? 'page' : 'pages'}`;
 
   function makeTwoCol(root, layoutClass = '') {
     root.innerHTML = `
@@ -50,7 +51,7 @@
         <div class="file-pill-bar" style="margin-bottom:0;">
           <div class="toolbar-group">
             <strong>${escapeHtml(file.name)}</strong>
-            <span class="fmt-chip">${totalPages}p · ${formatBytes(file.size)}</span>
+            <span class="fmt-chip">${fmtPages(totalPages)} · ${formatBytes(file.size)}</span>
           </div>
           <button type="button" class="btn btn-secondary btn-xs" data-stage-ch>Change</button>
         </div>
@@ -172,9 +173,9 @@
               const thumb = card.querySelector('.file-card-thumb');
               if (thumb) thumb.innerHTML = `<img src="${entry.thumbDataUrl}" alt="${escapeHtml(entry.file.name)}" draggable="false" style="transform:rotate(${entry.rotation}deg);">`;
               const meta = card.querySelector('.file-card-meta');
-              if (meta) meta.textContent = `${formatBytes(entry.file.size)} · ${entry.pageCount}p`;
+              if (meta) meta.textContent = `${formatBytes(entry.file.size)} · ${fmtPages(entry.pageCount)}`;
               const tp = main.querySelector('#m-total-pages');
-              if (tp) tp.textContent = `${items.reduce((s, it) => s + (it.pageCount || 1), 0)}p`;
+              if (tp) tp.textContent = `${fmtPages(items.reduce((s, it) => s + (it.pageCount || 1), 0))}`;
             }
           }).catch(() => {});
         } else {
@@ -206,7 +207,7 @@
         <div class="toolbar-strip">
           <div class="toolbar-group">
             <strong>${items.length} file${items.length > 1 ? 's' : ''}</strong>
-            <span class="fmt-chip" id="m-total-pages">${totalPages}p</span>
+            <span class="fmt-chip" id="m-total-pages">${fmtPages(totalPages)}</span>
             ${items.length > 1 ? `<span class="sort-hint-pill">⠿ Drag · Hold on mobile</span>` : ''}
           </div>
           <div class="toolbar-group">
@@ -233,7 +234,7 @@
           </div>
           <div class="file-card-body">
             <div class="file-card-name" title="${escapeHtml(it.file.name)}">${escapeHtml(it.file.name)}</div>
-            <div class="file-card-meta">${formatBytes(it.file.size)}${it.pageCount ? ` · ${it.pageCount}p` : ''}</div>
+            <div class="file-card-meta">${formatBytes(it.file.size)}${it.pageCount ? ` · ${fmtPages(it.pageCount)}` : ''}</div>
             <div class="file-card-actions">
               <button type="button" class="btn btn-secondary btn-xs" data-act="rot" title="Rotate">↻</button>
               <button type="button" class="btn btn-secondary btn-xs" data-act="prev" title="Preview">👁</button>
@@ -462,7 +463,7 @@
         <div class="toolbar-strip">
           <div class="toolbar-group">
             <strong>${escapeHtml(sourceFile.name)}</strong>
-            <span class="fmt-chip">${activeCount}p</span>
+            <span class="fmt-chip">${fmtPages(activeCount)}</span>
             ${selCount ? `<span class="savings-badge">${selCount} selected</span>` : ''}
             ${pages.length > 1 ? `<span class="sort-hint-pill">⠿ Drag · Hold on mobile</span>` : ''}
           </div>
@@ -634,7 +635,7 @@
       try {
         const blob = await pdf.rebuildPdfFromPlan(sourceFile, plan, (c, t, m) => tracker.update(c, t, m));
         tracker.done('Saved'); setTimeout(() => tracker.remove(), 600);
-        ui.renderResultsCenter(results, { headline: 'PDF Saved', defaultSuffix: mode === 'extract' ? '_extracted' : '_organized', outputs: [{ originalName: sourceFile.name, ext: 'pdf', blob, originalSize: sourceFile.size, note: `${plan.length}p` }], onChainTool });
+        ui.renderResultsCenter(results, { headline: 'PDF Saved', defaultSuffix: mode === 'extract' ? '_extracted' : '_organized', outputs: [{ originalName: sourceFile.name, ext: 'pdf', blob, originalSize: sourceFile.size, note: fmtPages(plan.length) }], onChainTool });
       } catch (err) { tracker.remove(); showToast(err.message, 'error'); }
       finally { btn.disabled = false; }
     });
@@ -812,7 +813,7 @@
         <div class="toolbar-strip">
           <div class="toolbar-group">
             <strong>${escapeHtml(file.name)}</strong>
-            <span class="fmt-chip">${totalPages}p</span>
+            <span class="fmt-chip">${fmtPages(totalPages)}</span>
             <span class="savings-badge" id="sp-live-summary"></span>
             ${totalPages > 1 ? `<span class="sort-hint-pill">⠿ Drag · Hold on mobile</span>` : ''}
           </div>
@@ -970,7 +971,7 @@
         const stem = getBaseName(sourceFile.name);
         ui.renderResultsCenter(results, {
           headline: `${parts.length} PDF${parts.length > 1 ? 's' : ''} Ready`,
-          outputs: parts.map(p => ({ originalName: `${stem}_${p.label}.pdf`, ext: 'pdf', blob: p.blob, note: `${p.pageCount}p` })),
+          outputs: parts.map(p => ({ originalName: `${stem}_${p.label}.pdf`, ext: 'pdf', blob: p.blob, note: fmtPages(p.pageCount) })),
           zipName: `${stem}_split.zip`,
           onChainTool
         });
@@ -1777,7 +1778,7 @@
       main.innerHTML = `
         <div class="editor-shell">
           <div class="file-pill-bar" style="margin-bottom:0;">
-            <strong>${escapeHtml(file.name)} · ${totalPages}p</strong>
+            <strong>${escapeHtml(file.name)} · ${fmtPages(totalPages)}</strong>
             <button type="button" class="btn btn-secondary btn-xs" id="wm-ch">Change</button>
           </div>
           <div class="editor-stage-wrap" style="min-height:420px;">
@@ -2239,7 +2240,7 @@
         <div class="editor-shell">
           <div class="file-pill-bar" style="margin-bottom:0;">
             <div class="toolbar-group">
-              <strong>${escapeHtml(file.name)} · ${totalPages}p</strong>
+              <strong>${escapeHtml(file.name)} · ${fmtPages(totalPages)}</strong>
               <span class="savings-badge" id="cr-page-status">Selected</span>
             </div>
             <div class="toolbar-group">
@@ -2404,7 +2405,7 @@
         }, (c, t, m) => tracker.update(c, t, m));
         tracker.done('Done'); setTimeout(() => tracker.remove(), 600);
         const affectedCnt = parsePageRanges(pageRange, totalPages).length;
-        ui.renderResultsCenter(results, { headline: action === 'crop' ? 'Cropped PDF' : 'Resized PDF', defaultSuffix: action === 'crop' ? '_cropped' : '_resized', outputs: [{ originalName: sourceFile.name, ext: 'pdf', blob, originalSize: sourceFile.size, note: `${affectedCnt} of ${totalPages}p` }], onChainTool });
+        ui.renderResultsCenter(results, { headline: action === 'crop' ? 'Cropped PDF' : 'Resized PDF', defaultSuffix: action === 'crop' ? '_cropped' : '_resized', outputs: [{ originalName: sourceFile.name, ext: 'pdf', blob, originalSize: sourceFile.size, note: `${affectedCnt} of ${fmtPages(totalPages)}` }], onChainTool });
       } catch (err) { tracker.remove(); showToast(err.message, 'error'); }
       finally { btn.disabled = false; }
     });
@@ -2433,7 +2434,7 @@
 
       main.innerHTML = `
         <div class="file-pill-bar">
-          <div class="toolbar-group"><strong>${escapeHtml(file.name)}</strong><span class="fmt-chip">${meta.pageCount}p · ${formatBytes(file.size)}</span></div>
+          <div class="toolbar-group"><strong>${escapeHtml(file.name)}</strong><span class="fmt-chip">${fmtPages(meta.pageCount)} · ${formatBytes(file.size)}</span></div>
           <button type="button" class="btn btn-secondary btn-xs" id="md-ch">Change</button>
         </div>
         <div class="meta-edit-grid">
@@ -2619,7 +2620,7 @@
           outputs: imgs.map(im => ({
             originalName: im.stitchedPages ? `${stem}_long.${im.ext}` : `${stem}_p${String(im.pageNumber).padStart(3, '0')}.${im.ext}`,
             ext: im.ext, blob: im.blob,
-            note: im.stitchedPages ? `${im.stitchedPages}p stitched` : `Page ${im.pageNumber}`
+            note: im.stitchedPages ? `${fmtPages(im.stitchedPages)} stitched` : `Page ${im.pageNumber}`
           })),
           zipName: `${stem}_images.zip`,
           onChainTool
@@ -2636,13 +2637,7 @@
      ---------------------------------------------------------------------- */
   function mountPdfExtract(root, { isDocx = false, initialFiles = [], onChainTool }) {
     const { main, panel, progress, results } = makeTwoCol(root);
-    let sourceFile = null, cachedPages = null, fmt = 'txt', docxMode = 'layout', searchQuery = '';
-
-    const DOCX_MODE_NOTES = {
-      layout: 'Preserves tables, borders, shading, headings & bold/italic as editable Word elements.',
-      hybrid: 'Editable headings & tables + crisp snapshots for complex math/formula cells.',
-      text:   'Lightweight plain-text Word document without tables or formatting.'
-    };
+    let sourceFile = null, cachedPages = null, fmt = 'txt', docxMode = 'hybrid', searchQuery = '';
 
     const highlightMatches = (str, q) => {
       const esc = escapeHtml(str);
@@ -2759,7 +2754,7 @@
       const cnt = await pdf.getPdfPageCount(file);
       main.innerHTML = `
         <div class="file-pill-bar">
-          <div class="toolbar-group"><strong>${escapeHtml(file.name)}</strong><span class="fmt-chip">${cnt}p</span><span class="fmt-chip" id="ex-stats"></span></div>
+          <div class="toolbar-group"><strong>${escapeHtml(file.name)}</strong><span class="fmt-chip">${fmtPages(cnt)}</span><span class="fmt-chip" id="ex-stats"></span></div>
           <div class="toolbar-group">
             <input type="search" class="input" id="ex-search" placeholder="Search text…" style="width:165px;padding:5px 9px;font-size:0.78rem;">
             <button type="button" class="btn btn-secondary btn-xs" id="ex-ch">Change</button>
@@ -2778,11 +2773,9 @@
       <div class="field">
         <label class="field-label">Conversion Mode</label>
         <div class="seg-group" id="ex-docx-modes">
-          <button type="button" class="seg-btn active" data-dmode="layout">Smart Layout</button>
-          <button type="button" class="seg-btn" data-dmode="hybrid">Visual Hybrid</button>
-          <button type="button" class="seg-btn" data-dmode="text">Plain Text</button>
+          <button type="button" class="seg-btn active" data-dmode="hybrid">Convert with formats</button>
+          <button type="button" class="seg-btn" data-dmode="text">Plain text only</button>
         </div>
-        <div class="docx-mode-note" id="ex-mode-note">${DOCX_MODE_NOTES.layout}</div>
       </div>
       <details class="tool-settings">
         <summary>⚙ Settings</summary>
@@ -2814,8 +2807,6 @@
       panel.querySelectorAll('[data-dmode]').forEach(x => x.classList.remove('active'));
       b.classList.add('active');
       docxMode = b.dataset.dmode;
-      const noteEl = panel.querySelector('#ex-mode-note');
-      if (noteEl) noteEl.textContent = DOCX_MODE_NOTES[docxMode] || '';
       if (sourceFile) extractLive();
     }));
     panel.querySelectorAll('[data-exf]').forEach(b => b.addEventListener('click', () => {
@@ -2839,17 +2830,17 @@
           }, (c, t, m) => tracker.update(c, t, m));
           tracker.done('Done'); setTimeout(() => tracker.remove(), 600);
           const totalTables = pagesData.reduce((s, p) => s + (p.tableCount || 0), 0);
-          const modeLbl = docxMode === 'hybrid' ? 'Visual Hybrid' : docxMode === 'text' ? 'Plain Text' : 'Smart Layout';
+          const modeLbl = docxMode === 'text' ? 'Plain text only' : 'With formats';
           ui.renderResultsCenter(results, {
             headline: 'Word Ready',
-            outputs: [{ originalName: sourceFile.name, ext, blob, note: `${pagesData.length}p · ${modeLbl}${totalTables ? ` · ${totalTables} table${totalTables > 1 ? 's' : ''}` : ''}` }],
+            outputs: [{ originalName: sourceFile.name, ext, blob, note: `${fmtPages(pagesData.length)} · ${modeLbl}${totalTables ? ` · ${totalTables} table${totalTables > 1 ? 's' : ''}` : ''}` }],
             onChainTool
           });
         } else {
           const pagesData = cachedPages || await pdf.extractTextFromPdf(sourceFile, { pageRange: panel.querySelector('#ex-pages').value }, (c, t, m) => tracker.update(c, t, m));
           const formatted = pdf.formatExtractedPages(pagesData, fmt);
           tracker.done('Done'); setTimeout(() => tracker.remove(), 600);
-          ui.renderResultsCenter(results, { headline: 'File Ready', outputs: [{ originalName: sourceFile.name, ext: formatted.ext, blob: new Blob([formatted.content], { type: formatted.mime }), note: `${pagesData.length}p`, textContent: formatted.content }], onChainTool });
+          ui.renderResultsCenter(results, { headline: 'File Ready', outputs: [{ originalName: sourceFile.name, ext: formatted.ext, blob: new Blob([formatted.content], { type: formatted.mime }), note: fmtPages(pagesData.length), textContent: formatted.content }], onChainTool });
         }
       } catch (err) { tracker.remove(); showToast(err.message, 'error'); }
       finally { btn.disabled = false; }

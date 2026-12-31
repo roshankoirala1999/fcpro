@@ -947,7 +947,7 @@
           tracker.done('Done'); setTimeout(() => tracker.remove(), 500);
           ui.renderResultsCenter(resultsEl, {
             headline: 'Side-by-Side Report PDF',
-            outputs: [{ originalName: `${base}_report.pdf`, ext: 'pdf', blob, note: `${totalPages}p + summary` }],
+            outputs: [{ originalName: `${base}_report.pdf`, ext: 'pdf', blob, note: `${totalPages} ${totalPages === 1 ? 'page' : 'pages'} + summary` }],
             onChainTool
           });
         } else if (fmt === 'csv') {

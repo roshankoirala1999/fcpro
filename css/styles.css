@@ -2656,12 +2656,6 @@ body.fc-is-sorting * {
 }
 
 /* PDF to Word Rich Layout Preview */
-.docx-mode-note {
-  margin-top: 7px;
-  font-size: 0.74rem;
-  line-height: 1.4;
-  color: var(--text-tertiary);
-}
 .docx-pv-sheet {
   max-height: 460px;
   padding: 20px 24px;
