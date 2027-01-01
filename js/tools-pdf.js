@@ -12,13 +12,29 @@
   const FCPro = (global.FCPro = global.FCPro || {});
   const {
     escapeHtml, formatBytes, detectFileType, isImageType, parsePageRanges,
-    showToast, trackUrl, createHistoryStack, getBaseName, yieldToUI
+    showToast, trackUrl, createHistoryStack, getBaseName, yieldToUI, formatPdfError
   } = FCPro.utils;
   const pdf = FCPro.pdfEngine;
   const ui = FCPro.ui;
 
   const SPLIT_COLORS = ['#ff4757', '#2563eb', '#059669', '#f59e0b', '#7c3aed', '#0ea5e9', '#ec4899', '#0d9488'];
   const fmtPages = (n) => `${n} ${n === 1 ? 'page' : 'pages'}`;
+
+  async function ensureUnlockedPdf(file) {
+    try {
+      if (pdf.inspectPdfProtection) {
+        const info = await pdf.inspectPdfProtection(file);
+        if (info.needsPassword) {
+          showToast(`"${file.name}" is locked with a password. Unlock it first in Unlock & Protect PDF.`, 'error', 5200);
+          return false;
+        }
+      }
+      return true;
+    } catch (err) {
+      showToast(formatPdfError ? formatPdfError(err) : (err.message || 'Could not open PDF.'), 'error', 5000);
+      return false;
+    }
+  }
 
   function makeTwoCol(root, layoutClass = '') {
     root.innerHTML = `
@@ -41,7 +57,13 @@
    * Reusable live multi-page PDF viewer with optional live overlay renderer.
    */
   async function mountLivePdfStage(container, file, { onOverlay, onChange, onPageInfo, footerRightHtml = '' } = {}) {
-    const doc = await pdf.loadPdfJsDoc(file);
+    let doc;
+    try {
+      doc = await pdf.loadPdfJsDoc(file);
+    } catch (err) {
+      showToast(formatPdfError ? formatPdfError(err) : err.message, 'error', 5000);
+      throw err;
+    }
     let currentPage = 1;
     const totalPages = doc.numPages;
     let pageWpt = 595.28, pageHpt = 841.89;
@@ -159,6 +181,7 @@
         const t = detectFileType(f);
         if (isImagesMode && !isImageType(t)) { showToast(`Images only: ${f.name}`, 'warning'); continue; }
         if (!isImagesMode && t !== 'pdf' && !isImageType(t)) { showToast(`Unsupported: ${f.name}`, 'warning'); continue; }
+        if (t === 'pdf' && !(await ensureUnlockedPdf(f))) continue;
         const entry = { id: crypto.randomUUID(), origOrder: ++uploadSeq, file: f, type: t, rotation: 0, pageCount: null, thumbDataUrl: null };
         items.push(entry);
         if (t === 'pdf') {
@@ -424,6 +447,7 @@
 
     const loadFile = async (file) => {
       if (detectFileType(file) !== 'pdf') { showToast('PDF files only.', 'warning'); return; }
+      if (!(await ensureUnlockedPdf(file))) return;
       sourceFile = file;
       pdfDoc?.destroy?.();
       main.innerHTML = '<div style="display:flex;justify-content:center;padding:70px;"><div class="spinner dark" style="width:32px;height:32px;border-width:3px;"></div></div>';
@@ -798,6 +822,7 @@
 
     const loadFile = async (file) => {
       if (detectFileType(file) !== 'pdf') { showToast('PDF files only.', 'warning'); return; }
+      if (!(await ensureUnlockedPdf(file))) return;
       const mySeq = ++loadSeq;
       sortable?.destroy?.();
       sortable = null;
@@ -989,19 +1014,92 @@
      ---------------------------------------------------------------------- */
   function mountCompressPdf(root, { initialFiles = [], onChainTool }) {
     const { main, panel, progress, results } = makeTwoCol(root);
-    let sourceFile = null, stage = null, mode = 'smart';
+    let queue = [], stage = null, mode = 'smart', hasFormFields = false;
 
-    const loadFile = async (file) => {
-      if (detectFileType(file) !== 'pdf') { showToast('PDF files only.', 'warning'); return; }
-      sourceFile = file;
-      stage?.destroy?.();
-      stage = await mountLivePdfStage(main, file, {
-        onChange: () => { sourceFile = null; stage = null; results.innerHTML = ''; renderEmpty(); panel.querySelector('#cmp-run').disabled = true; }
-      });
-      panel.querySelector('#cmp-run').disabled = false;
+    const updateFormNotice = () => {
+      const box = panel.querySelector('#cmp-form-note');
+      if (!box) return;
+      if (!hasFormFields) { box.classList.add('hidden'); return; }
+      const mayFlatten = mode === 'extreme' || mode === 'target' || mode === 'balanced' || (mode === 'custom' && !panel.querySelector('#cmp-vec')?.checked);
+      box.textContent = mayFlatten
+        ? 'Fillable form fields detected. Max Quality and Lossless keep fields editable; raster fallback may flatten them.'
+        : 'Fillable form fields detected — preserved in this mode.';
+      box.classList.remove('hidden');
     };
 
-    const renderEmpty = () => ui.renderDropZone(main, { title: 'Drop a PDF to compress', desc: '', accept: '.pdf', id: 'cmp-drop' }, f => loadFile(f[0]));
+    const renderQueueBar = () => {
+      const bar = main.querySelector('#cmp-batch-bar');
+      if (!bar) return;
+      if (queue.length <= 1) {
+        bar.innerHTML = `<label class="btn btn-secondary btn-xs" style="cursor:pointer;">+ Add PDFs (Batch)<input type="file" id="cmp-add-more" class="sr-only" accept=".pdf" multiple></label>`;
+      } else {
+        bar.innerHTML = `
+          <div class="toolbar-group" style="flex-wrap:wrap;gap:6px;">
+            <span class="savings-badge">${queue.length} PDFs in batch</span>
+            ${queue.map((f, idx) => `<span class="fmt-chip">${escapeHtml(f.name)} <button type="button" data-rm-q="${idx}" aria-label="Remove ${escapeHtml(f.name)}" style="background:none;border:none;color:inherit;cursor:pointer;padding:0 2px;font-weight:800;">×</button></span>`).join('')}
+            <label class="btn btn-secondary btn-xs" style="cursor:pointer;">+ Add PDFs<input type="file" id="cmp-add-more" class="sr-only" accept=".pdf" multiple></label>
+          </div>
+        `;
+      }
+      bar.querySelector('#cmp-add-more')?.addEventListener('change', e => {
+        if (e.target.files?.length) addFiles(Array.from(e.target.files));
+        e.target.value = '';
+      });
+      bar.querySelectorAll('[data-rm-q]').forEach(b => b.addEventListener('click', () => {
+        const idx = parseInt(b.dataset.rmQ, 10);
+        queue.splice(idx, 1);
+        if (!queue.length) {
+          stage?.destroy?.(); stage = null; hasFormFields = false; results.innerHTML = ''; renderEmpty();
+          panel.querySelector('#cmp-run').disabled = true; updateFormNotice();
+        } else {
+          renderBatchView();
+        }
+      }));
+      const runBtn = panel.querySelector('#cmp-run');
+      if (runBtn) runBtn.textContent = queue.length > 1 ? `Compress ${queue.length} PDFs` : 'Compress PDF';
+    };
+
+    const renderBatchView = async () => {
+      if (!queue.length) return;
+      const first = queue[0];
+      stage?.destroy?.();
+      main.innerHTML = `<div id="cmp-stage-host"></div><div id="cmp-batch-bar" style="margin-top:10px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;"></div>`;
+      stage = await mountLivePdfStage(main.querySelector('#cmp-stage-host'), first, {
+        onChange: () => {
+          queue = []; stage?.destroy?.(); stage = null; hasFormFields = false; results.innerHTML = '';
+          renderEmpty(); panel.querySelector('#cmp-run').disabled = true; updateFormNotice();
+        }
+      });
+      renderQueueBar();
+      panel.querySelector('#cmp-run').disabled = false;
+      hasFormFields = false;
+      for (const f of queue) {
+        if (await pdf.hasPdfFormFields?.(f)) { hasFormFields = true; break; }
+      }
+      updateFormNotice();
+    };
+
+    const addFiles = async (files) => {
+      const added = [];
+      for (const file of files) {
+        if (detectFileType(file) !== 'pdf') { showToast(`PDF files only: ${file.name}`, 'warning'); continue; }
+        if (!(await ensureUnlockedPdf(file))) continue;
+        added.push(file);
+      }
+      if (!added.length) return;
+      const wasEmpty = queue.length === 0;
+      queue.push(...added);
+      if (wasEmpty) await renderBatchView();
+      else {
+        renderQueueBar();
+        for (const f of added) {
+          if (await pdf.hasPdfFormFields?.(f)) { hasFormFields = true; break; }
+        }
+        updateFormNotice();
+      }
+    };
+
+    const renderEmpty = () => ui.renderDropZone(main, { title: 'Drop 1 or more PDFs to compress', desc: 'Single file or batch', accept: '.pdf', multiple: true, id: 'cmp-drop' }, f => addFiles(f));
 
     panel.innerHTML = `
       <div class="preset-grid" id="cmp-presets">
@@ -1009,8 +1107,9 @@
         <button type="button" class="preset-card" data-preset="balanced"><div><div class="preset-card-title">Balanced</div><div class="preset-card-desc">Smaller size</div></div><span class="preset-tag">Auto</span></button>
         <button type="button" class="preset-card" data-preset="target"><div><div class="preset-card-title">Target KB</div><div class="preset-card-desc">Exact file limit</div></div><span class="preset-tag">KB</span></button>
       </div>
+      <div id="cmp-form-note" class="hidden" role="status" style="margin:0 0 12px;padding:8px 10px;border-radius:8px;background:var(--bg-subtle);border:1px solid var(--border-light);font-size:0.78rem;color:var(--text-secondary);"></div>
       <div id="cmp-target-wrap" class="field hidden">
-        <label class="field-label">Max Size (KB)</label>
+        <label class="field-label" for="cmp-kb">Max Size (KB)</label>
         <input type="number" class="input" id="cmp-kb" min="20" value="300" style="margin-bottom:7px;">
         <div class="quick-chips">
           <button type="button" class="qchip" data-kb="100">100 KB</button>
@@ -1033,8 +1132,8 @@
           </div>
           <div id="cmp-custom-wrap" class="hidden">
             <label class="checkbox-row"><input type="checkbox" id="cmp-vec" checked><span>Preserve vector text</span></label>
-            <div class="field"><label class="field-label"><span>Quality</span><span class="range-value" id="cmp-qv">80%</span></label><input type="range" class="range" id="cmp-q" min="25" max="98" value="80"></div>
-            <div class="field"><label class="field-label"><span>DPI</span><span class="range-value" id="cmp-dv">150</span></label><input type="range" class="range" id="cmp-dpi" min="72" max="300" step="12" value="150"></div>
+            <div class="field"><label class="field-label" for="cmp-q"><span>Quality</span><span class="range-value" id="cmp-qv">80%</span></label><input type="range" class="range" id="cmp-q" min="25" max="98" value="80"></div>
+            <div class="field"><label class="field-label" for="cmp-dpi"><span>DPI</span><span class="range-value" id="cmp-dv">150</span></label><input type="range" class="range" id="cmp-dpi" min="72" max="300" step="12" value="150"></div>
           </div>
           <div class="row-2">
             <label class="checkbox-row"><input type="checkbox" id="cmp-gray"><span>Grayscale</span></label>
@@ -1050,39 +1149,49 @@
       panel.querySelectorAll('[data-preset]').forEach(x => x.classList.toggle('active', x.dataset.preset === mode));
       panel.querySelector('#cmp-target-wrap').classList.toggle('hidden', mode !== 'target');
       panel.querySelector('#cmp-custom-wrap').classList.toggle('hidden', mode !== 'custom');
+      updateFormNotice();
     };
     panel.querySelectorAll('[data-preset]').forEach(c => c.addEventListener('click', () => selectPreset(c.dataset.preset)));
+    panel.querySelector('#cmp-vec').addEventListener('change', updateFormNotice);
     panel.querySelectorAll('[data-kb]').forEach(c => c.addEventListener('click', () => { panel.querySelector('#cmp-kb').value = c.dataset.kb; }));
     panel.querySelector('#cmp-q').addEventListener('input', e => { panel.querySelector('#cmp-qv').textContent = `${e.target.value}%`; });
     panel.querySelector('#cmp-dpi').addEventListener('input', e => { panel.querySelector('#cmp-dv').textContent = e.target.value; });
 
     panel.querySelector('#cmp-run').addEventListener('click', async () => {
-      if (!sourceFile) return;
+      if (!queue.length) return;
       const btn = panel.querySelector('#cmp-run'); btn.disabled = true;
       const tracker = ui.createProgressTracker(progress);
       try {
         const dpi = parseInt(panel.querySelector('#cmp-dpi').value, 10) || 150;
-        const res = await pdf.compressPdf(sourceFile, {
+        const opts = {
           mode, dpi, maxImageDim: Math.round(dpi * 12),
           quality: (parseInt(panel.querySelector('#cmp-q').value, 10) || 80) / 100,
           preserveVector: panel.querySelector('#cmp-vec').checked,
           grayscale: panel.querySelector('#cmp-gray').checked,
           stripMetadata: panel.querySelector('#cmp-strip').checked,
           targetKB: parseFloat(panel.querySelector('#cmp-kb').value) || 300
-        }, (c, t, m) => tracker.update(c, t, m));
+        };
+        const outputs = [];
+        for (let i = 0; i < queue.length; i++) {
+          const f = queue[i];
+          const prefix = queue.length > 1 ? `[${i + 1}/${queue.length}] ` : '';
+          const res = await pdf.compressPdf(f, opts, (c, t, m) => tracker.update(i * 100 + Math.round((c / Math.max(1, t)) * 100), queue.length * 100, `${prefix}${m}`));
+          outputs.push({ originalName: f.name, ext: 'pdf', blob: res.blob, originalSize: f.size, note: res.label });
+        }
         tracker.done('Done'); setTimeout(() => tracker.remove(), 600);
         ui.renderResultsCenter(results, {
-          headline: res.keptOriginal ? 'Already Optimal' : 'PDF Compressed',
+          headline: outputs.length > 1 ? `${outputs.length} PDFs Compressed` : (outputs[0].note.includes('Already Optimal') ? 'Already Optimal' : 'PDF Compressed'),
           defaultSuffix: '_compressed',
-          outputs: [{ originalName: sourceFile.name, ext: 'pdf', blob: res.blob, originalSize: sourceFile.size, note: res.label }],
+          outputs,
+          zipName: outputs.length > 1 ? 'compressed_pdfs.zip' : undefined,
           onChainTool
         });
-      } catch (err) { tracker.remove(); showToast(err.message, 'error'); }
+      } catch (err) { tracker.remove(); showToast(formatPdfError ? formatPdfError(err) : err.message, 'error'); }
       finally { btn.disabled = false; }
     });
 
     renderEmpty();
-    if (initialFiles.length) loadFile(initialFiles[0]);
+    if (initialFiles.length) addFiles(initialFiles);
     return () => stage?.destroy?.();
   }
 
@@ -1204,6 +1313,7 @@
 
     const loadFile = async (file) => {
       if (detectFileType(file) !== 'pdf') { showToast('PDF files only.', 'warning'); return; }
+      if (!(await ensureUnlockedPdf(file))) return;
       currentFile = file;
       controller?.destroy?.();
 
@@ -1767,20 +1877,40 @@
       panel.querySelector('#wm-pages').value = l.pageRange || 'all';
     };
 
-    const loadFile = async (file) => {
-      if (detectFileType(file) !== 'pdf') return showToast('PDF only.', 'warning');
-      sourceFile = file;
+    let queuedFiles = [];
+    let activeFileIdx = 0;
+
+    const renderPreviewFor = async (idx) => {
+      if (!queuedFiles.length) return;
+      activeFileIdx = Math.max(0, Math.min(queuedFiles.length - 1, idx));
+      sourceFile = queuedFiles[activeFileIdx];
       pdfDoc?.destroy?.();
-      pdfDoc = await pdf.loadPdfJsDoc(file);
+      pdfDoc = await pdf.loadPdfJsDoc(sourceFile);
       totalPages = pdfDoc.numPages;
       currentPage = 1;
+
+      const batchChips = queuedFiles.length > 1 ? `
+        <div class="wm-batch-bar" style="display:flex;flex-wrap:wrap;gap:6px;padding:8px 12px;border-bottom:1px solid var(--border-subtle);background:var(--bg-subtle);">
+          ${queuedFiles.map((f, i) => `
+            <span class="batch-chip ${i === activeFileIdx ? 'active' : ''}" data-bi="${i}" style="display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:0.78rem;font-weight:600;cursor:pointer;border:1px solid ${i === activeFileIdx ? 'var(--accent)' : 'var(--border-subtle)'};background:${i === activeFileIdx ? 'var(--accent-soft,rgba(255,71,87,0.12))' : 'var(--bg-surface)'};color:var(--text-primary);">
+              <span>${escapeHtml(f.name)}</span>
+              <button type="button" data-bdel="${i}" aria-label="Remove ${escapeHtml(f.name)}" style="border:none;background:none;color:var(--text-tertiary);cursor:pointer;padding:0 2px;font-size:0.8rem;">✕</button>
+            </span>
+          `).join('')}
+        </div>
+      ` : '';
 
       main.innerHTML = `
         <div class="editor-shell">
           <div class="file-pill-bar" style="margin-bottom:0;">
-            <strong>${escapeHtml(file.name)} · ${fmtPages(totalPages)}</strong>
-            <button type="button" class="btn btn-secondary btn-xs" id="wm-ch">Change</button>
+            <strong>${queuedFiles.length > 1 ? `${queuedFiles.length} PDFs · Previewing ${escapeHtml(sourceFile.name)} (${fmtPages(totalPages)})` : `${escapeHtml(sourceFile.name)} · ${fmtPages(totalPages)}`}</strong>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <button type="button" class="btn btn-secondary btn-xs" id="wm-add-more">+ Add PDFs</button>
+              <button type="button" class="btn btn-secondary btn-xs" id="wm-ch">Clear</button>
+              <input type="file" id="wm-more-input" accept=".pdf" multiple class="sr-only">
+            </div>
           </div>
+          ${batchChips}
           <div class="editor-stage-wrap" style="min-height:420px;">
             <div class="editor-canvas-stack" id="wm-stack">
               <canvas id="wm-base-canvas"></canvas>
@@ -1796,6 +1926,28 @@
           </div>
         </div>
       `;
+
+      main.querySelectorAll('.batch-chip').forEach(ch => ch.addEventListener('click', (e) => {
+        if (e.target.closest('[data-bdel]')) return;
+        renderPreviewFor(parseInt(ch.dataset.bi, 10));
+      }));
+      main.querySelectorAll('[data-bdel]').forEach(btn => btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const delIdx = parseInt(btn.dataset.bdel, 10);
+        queuedFiles.splice(delIdx, 1);
+        if (!queuedFiles.length) {
+          sourceFile = null; pdfDoc?.destroy?.(); pdfDoc = null; results.innerHTML = ''; renderEmpty();
+          panel.querySelector('#wm-run').disabled = true;
+          panel.querySelector('#wm-run').textContent = 'Apply Watermarks';
+        } else {
+          renderPreviewFor(Math.min(activeFileIdx, queuedFiles.length - 1));
+        }
+      }));
+      main.querySelector('#wm-add-more').addEventListener('click', () => main.querySelector('#wm-more-input').click());
+      main.querySelector('#wm-more-input').addEventListener('change', async (e) => {
+        if (e.target.files?.length) await addFiles(Array.from(e.target.files));
+        e.target.value = '';
+      });
 
       const ov = main.querySelector('#wm-overlay-canvas');
       let dragging = false;
@@ -1820,12 +1972,31 @@
 
       main.querySelector('#wm-prev').addEventListener('click', () => { if (currentPage > 1) { currentPage--; renderPage(-1); } });
       main.querySelector('#wm-next').addEventListener('click', () => { if (currentPage < totalPages) { currentPage++; renderPage(1); } });
-      main.querySelector('#wm-ch').addEventListener('click', () => { sourceFile = null; pdfDoc?.destroy?.(); pdfDoc = null; results.innerHTML = ''; renderEmpty(); panel.querySelector('#wm-run').disabled = true; });
-      panel.querySelector('#wm-run').disabled = false;
+      main.querySelector('#wm-ch').addEventListener('click', () => {
+        queuedFiles = []; sourceFile = null; pdfDoc?.destroy?.(); pdfDoc = null; results.innerHTML = ''; renderEmpty();
+        const runBtn = panel.querySelector('#wm-run');
+        runBtn.disabled = true; runBtn.textContent = 'Apply Watermarks';
+      });
+      const runBtn = panel.querySelector('#wm-run');
+      runBtn.disabled = false;
+      runBtn.textContent = queuedFiles.length > 1 ? `Apply to ${queuedFiles.length} PDFs` : 'Apply Watermarks';
       await renderPage(0);
     };
 
-    const renderEmpty = () => ui.renderDropZone(main, { title: 'Drop a PDF', desc: '', accept: '.pdf', id: 'wm-drop' }, f => loadFile(f[0]));
+    const addFiles = async (fileList) => {
+      const pdfs = Array.from(fileList || []).filter(f => detectFileType(f) === 'pdf');
+      if (!pdfs.length) return showToast('PDF only.', 'warning');
+      const added = [];
+      for (const f of pdfs) {
+        if (await ensureUnlockedPdf(f)) added.push(f);
+      }
+      if (!added.length) return;
+      const wasEmpty = !queuedFiles.length;
+      queuedFiles.push(...added);
+      await renderPreviewFor(wasEmpty ? 0 : activeFileIdx);
+    };
+
+    const renderEmpty = () => ui.renderDropZone(main, { title: 'Drop one or more PDFs', desc: 'Supports single PDF or batch watermarking', accept: '.pdf', multiple: true, id: 'wm-drop' }, f => addFiles(f));
 
     panel.innerHTML = `
       <h3 class="panel-title">
@@ -1837,7 +2008,7 @@
       </h3>
       <div class="layers-list" id="wm-layers-list" style="margin-bottom:12px;"></div>
       <div id="wm-t">
-        <div class="field" style="margin-bottom:7px;"><input type="text" class="input" id="wm-text" placeholder="Watermark text…"></div>
+        <div class="field" style="margin-bottom:7px;"><input type="text" class="input" id="wm-text" placeholder="Watermark text…" aria-label="Watermark text"></div>
         <div class="quick-chips" style="margin-bottom:10px;">
           <button type="button" class="qchip" data-wmp="CONFIDENTIAL">CONFIDENTIAL</button>
           <button type="button" class="qchip" data-wmp="DRAFT">DRAFT</button>
@@ -1845,34 +2016,34 @@
           <button type="button" class="qchip" data-wmp="PAID">PAID</button>
         </div>
         <div class="row-2">
-          <div class="field"><label class="field-label">Size <span class="range-value" id="wm-fs-v">48</span></label><input type="range" class="range" id="wm-fs" min="12" max="120" value="48"></div>
-          <div class="field"><label class="field-label">Color</label><input type="color" class="input" id="wm-col" value="#ef4444" style="padding:3px;height:36px;"></div>
+          <div class="field"><label class="field-label" for="wm-fs">Size <span class="range-value" id="wm-fs-v">48</span></label><input type="range" class="range" id="wm-fs" min="12" max="120" value="48"></div>
+          <div class="field"><label class="field-label" for="wm-col">Color</label><input type="color" class="input" id="wm-col" value="#ef4444" style="padding:3px;height:36px;"></div>
         </div>
       </div>
       <div id="wm-i" class="hidden">
-        <div class="field"><input type="file" class="input" id="wm-img-file" accept="image/*"></div>
-        <div class="field"><label class="field-label">Scale <span class="range-value" id="wm-sc-v">35%</span></label><input type="range" class="range" id="wm-sc" min="10" max="90" value="35"></div>
+        <div class="field"><input type="file" class="input" id="wm-img-file" accept="image/*" aria-label="Watermark logo image"></div>
+        <div class="field"><label class="field-label" for="wm-sc">Scale <span class="range-value" id="wm-sc-v">35%</span></label><input type="range" class="range" id="wm-sc" min="10" max="90" value="35"></div>
       </div>
       <div class="row-2">
-        <div class="field"><label class="field-label">Opacity <span class="range-value" id="wm-op-v">28%</span></label><input type="range" class="range" id="wm-op" min="5" max="100" value="28"></div>
-        <div class="field"><label class="field-label">Angle <span class="range-value" id="wm-ang-v">-45°</span></label><input type="range" class="range" id="wm-ang" min="-90" max="90" value="-45"></div>
+        <div class="field"><label class="field-label" for="wm-op">Opacity <span class="range-value" id="wm-op-v">28%</span></label><input type="range" class="range" id="wm-op" min="5" max="100" value="28"></div>
+        <div class="field"><label class="field-label" for="wm-ang">Angle <span class="range-value" id="wm-ang-v">-45°</span></label><input type="range" class="range" id="wm-ang" min="-90" max="90" value="-45"></div>
       </div>
       <details class="tool-settings">
         <summary>⚙ Settings</summary>
         <div class="tool-settings-body">
           <div class="row-2">
-            <div class="field"><label class="field-label">Font</label><select class="select" id="wm-font"><option value="Helvetica">Sans</option><option value="TimesRoman">Serif</option><option value="Courier">Mono</option></select></div>
+            <div class="field"><label class="field-label" for="wm-font">Font</label><select class="select" id="wm-font"><option value="Helvetica">Sans</option><option value="TimesRoman">Serif</option><option value="Courier">Mono</option></select></div>
             <div class="field" style="padding-top:22px;"><label class="checkbox-row"><input type="checkbox" id="wm-bold" checked><span>Bold</span></label></div>
           </div>
           <div class="row-2">
-            <div class="field"><label class="field-label">Position</label>
+            <div class="field"><label class="field-label" for="wm-layout">Position</label>
               <select class="select" id="wm-layout">
                 <option value="center">Center</option><option value="tile">Tiled</option><option value="custom">Custom</option>
                 <option value="top-left">Top Left</option><option value="top-right">Top Right</option>
                 <option value="bottom-left">Bottom Left</option><option value="bottom-right">Bottom Right</option>
               </select>
             </div>
-            <div class="field"><label class="field-label">Pages</label><input class="input" id="wm-pages" value="all"></div>
+            <div class="field"><label class="field-label" for="wm-pages">Pages</label><input class="input" id="wm-pages" value="all"></div>
           </div>
         </div>
       </details>
@@ -1925,13 +2096,28 @@
     });
 
     panel.querySelector('#wm-run').addEventListener('click', async () => {
-      if (!sourceFile) return;
+      if (!queuedFiles.length) return;
       const btn = panel.querySelector('#wm-run'); btn.disabled = true;
       const tracker = ui.createProgressTracker(progress);
       try {
-        const blob = await pdf.addWatermark(sourceFile, { layers }, (c, t, m) => tracker.update(c, t, m));
+        const activeLayers = layers.filter(l => l.visible).length;
+        const note = `${activeLayers} layer${activeLayers === 1 ? '' : 's'}`;
+        const outputs = [];
+        for (let i = 0; i < queuedFiles.length; i++) {
+          const f = queuedFiles[i];
+          const blob = await pdf.addWatermark(f, { layers }, (c, t, m) => {
+            const prefix = queuedFiles.length > 1 ? `[${i + 1}/${queuedFiles.length}] ` : '';
+            tracker.update(i * 100 + Math.round((c / Math.max(1, t)) * 100), queuedFiles.length * 100, prefix + (m || f.name));
+          });
+          outputs.push({ originalName: f.name, ext: 'pdf', blob, originalSize: f.size, note });
+        }
         tracker.done('Done'); setTimeout(() => tracker.remove(), 600);
-        ui.renderResultsCenter(results, { headline: 'Watermarked PDF', defaultSuffix: '_watermarked', outputs: [{ originalName: sourceFile.name, ext: 'pdf', blob, originalSize: sourceFile.size, note: `${layers.filter(l => l.visible).length} layer${layers.filter(l => l.visible).length > 1 ? 's' : ''}` }], onChainTool });
+        ui.renderResultsCenter(results, {
+          headline: outputs.length > 1 ? `Watermarked ${outputs.length} PDFs` : 'Watermarked PDF',
+          defaultSuffix: '_watermarked',
+          outputs,
+          onChainTool
+        });
       } catch (err) { tracker.remove(); showToast(err.message, 'error'); }
       finally { btn.disabled = false; }
     });
@@ -1939,7 +2125,7 @@
     renderLayerList();
     syncPanelToLayer();
     renderEmpty();
-    if (initialFiles.length) loadFile(initialFiles[0]);
+    if (initialFiles.length) addFiles(initialFiles);
     return () => { wmSortable?.destroy?.(); pdfDoc?.destroy?.(); };
   }
 
@@ -2006,6 +2192,7 @@
 
     const loadFile = async (file) => {
       if (detectFileType(file) !== 'pdf') return showToast('PDF only.', 'warning');
+      if (!(await ensureUnlockedPdf(file))) return;
       sourceFile = file;
       stage?.destroy?.();
       stage = await mountLivePdfStage(main, file, {
@@ -2228,6 +2415,7 @@
 
     const loadFile = async (file) => {
       if (detectFileType(file) !== 'pdf') return showToast('PDF only.', 'warning');
+      if (!(await ensureUnlockedPdf(file))) return;
       sourceFile = file;
       cropCleanup?.(); cropCleanup = null;
       pdfDoc?.destroy?.();
@@ -2424,6 +2612,7 @@
 
     const loadFile = async (file) => {
       if (detectFileType(file) !== 'pdf') return showToast('PDF only.', 'warning');
+      if (!(await ensureUnlockedPdf(file))) return;
       sourceFile = file;
       const [meta, doc] = await Promise.all([pdf.readMetadata(file), pdf.loadPdfJsDoc(file)]);
       const { canvas } = await pdf.renderPdfPageToCanvas(doc, 1, { scale: 0.45 });
@@ -2495,6 +2684,7 @@
 
     const loadFile = async (file) => {
       if (detectFileType(file) !== 'pdf') return showToast('PDF only.', 'warning');
+      if (!(await ensureUnlockedPdf(file))) return;
       sourceFile = file;
       stage?.destroy?.();
       stage = await mountLivePdfStage(main, file, {
@@ -2558,6 +2748,7 @@
 
     const loadFile = async (file) => {
       if (detectFileType(file) !== 'pdf') return showToast('PDF only.', 'warning');
+      if (!(await ensureUnlockedPdf(file))) return;
       sourceFile = file;
       stage?.destroy?.();
       stage = await mountLivePdfStage(main, file, {
@@ -2770,6 +2961,7 @@
 
     const loadFile = async (file) => {
       if (detectFileType(file) !== 'pdf') return showToast('PDF only.', 'warning');
+      if (!(await ensureUnlockedPdf(file))) return;
       sourceFile = file; searchQuery = '';
       const cnt = await pdf.getPdfPageCount(file);
       main.innerHTML = `

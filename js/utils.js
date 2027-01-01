@@ -339,11 +339,85 @@
       .replace(/[^\x09\x0A\x0D\x20-\x7E\xA0-\xFF\u2013\u2014\u2022]/g, '?');
   }
 
+  function hasNonWinAnsi(str) {
+    const s = String(str || '');
+    for (let i = 0; i < s.length; i++) {
+      const code = s.charCodeAt(i);
+      if (code > 255 && code !== 0x2013 && code !== 0x2014 && code !== 0x2018 && code !== 0x2019 && code !== 0x201C && code !== 0x201D && code !== 0x2022 && code !== 0x2026) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function localDateISO(date = new Date()) {
+    const d = date instanceof Date ? date : new Date(date);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  function sanitizeHtml(html) {
+    const raw = String(html ?? '');
+    if (!raw) return '';
+    if (global.DOMPurify && typeof global.DOMPurify.sanitize === 'function') {
+      return global.DOMPurify.sanitize(raw, {
+        USE_PROFILES: { html: true },
+        FORBID_TAGS: ['script', 'style', 'iframe', 'object', 'embed', 'form', 'base', 'meta', 'link', 'svg', 'math'],
+        FORBID_ATTR: ['onerror', 'onload', 'onclick', 'onmouseover', 'onfocus', 'onblur', 'srcdoc'],
+        ADD_ATTR: ['data-kind', 'data-borders', 'data-type', 'data-w-pct', 'data-align', 'data-frame', 'target'],
+        ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto|tel):|data:image\/(?:png|jpeg|jpg|gif|webp|bmp);base64,|#|\/)/i
+      });
+    }
+    // Strict DOM-based fallback sanitizer when DOMPurify is unavailable
+    if (typeof DOMParser === 'undefined') return escapeHtml(raw);
+    const doc = new DOMParser().parseFromString(raw, 'text/html');
+    const blockedTags = new Set(['script', 'style', 'iframe', 'object', 'embed', 'form', 'base', 'meta', 'link', 'svg', 'math', 'noscript', 'template']);
+    const safeUri = /^(?:(?:https?|mailto|tel):|data:image\/(?:png|jpeg|jpg|gif|webp|bmp);base64,|#|\/)/i;
+    const cleanNode = (root) => {
+      for (const el of Array.from(root.querySelectorAll('*'))) {
+        const tag = el.tagName.toLowerCase();
+        if (blockedTags.has(tag)) { el.remove(); continue; }
+        for (const attr of Array.from(el.attributes)) {
+          const name = attr.name.toLowerCase();
+          const val = (attr.value || '').trim();
+          if (name.startsWith('on') || name === 'srcdoc') {
+            el.removeAttribute(attr.name);
+          } else if ((name === 'href' || name === 'src' || name === 'xlink:href' || name === 'action' || name === 'formaction') && val && !safeUri.test(val)) {
+            el.removeAttribute(attr.name);
+          } else if (name === 'style' && /expression\s*\(|javascript:|url\s*\(/i.test(val)) {
+            el.removeAttribute(attr.name);
+          }
+        }
+      }
+    };
+    cleanNode(doc.body);
+    return doc.body.innerHTML;
+  }
+
+  function formatPdfError(err) {
+    if (!err) return 'Could not process this PDF.';
+    const msg = String(err.message || err);
+    if (
+      err.code === 'PDF_LOCKED' ||
+      err.name === 'PasswordException' ||
+      /password|encrypted|EncryptedPDFError/i.test(msg)
+    ) {
+      return 'This PDF is locked with a password. Unlock it first in Unlock & Protect PDF.';
+    }
+    return msg;
+  }
+
   FCPro.utils = {
     trackUrl,
     revokeUrl,
     revokeAllUrls,
     escapeHtml,
+    sanitizeHtml,
+    localDateISO,
+    hasNonWinAnsi,
+    formatPdfError,
     formatBytes,
     getExtension,
     getBaseName,

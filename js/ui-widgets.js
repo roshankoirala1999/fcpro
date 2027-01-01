@@ -292,7 +292,8 @@
 
     titleEl.textContent = title;
     bodyEl.innerHTML = '<div class="spinner dark" style="width:32px;height:32px;border-width:3px;"></div>';
-    modal.classList.remove('hidden');
+    if (FCPro.app?.openModal) FCPro.app.openModal(modal, '#preview-modal-close');
+    else modal.classList.remove('hidden');
 
     dlBtn.onclick = () => downloadBlob(blob, title);
 
@@ -341,7 +342,9 @@
   }
 
   function closePreviewModal() {
-    document.getElementById('preview-modal')?.classList.add('hidden');
+    const modal = document.getElementById('preview-modal');
+    if (FCPro.app?.closeModal) FCPro.app.closeModal(modal);
+    else modal?.classList.add('hidden');
   }
 
   /**

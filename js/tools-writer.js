@@ -8,12 +8,39 @@
   'use strict';
 
   const FCPro = (global.FCPro = global.FCPro || {});
-  const { escapeHtml, showToast, getBaseName, hexToRgb01 } = FCPro.utils;
+  const { escapeHtml, sanitizeHtml, localDateISO, showToast, getBaseName, hexToRgb01 } = FCPro.utils;
   const sanitizeWinAnsi = FCPro.utils.sanitizeWinAnsi || (s => String(s || '').replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/[\u2026]/g, '...').replace(/[\u2190\u2192]/g, m => m === '\u2190' ? '<-' : '->').replace(/[^\x09\x0A\x0D\x20-\x7E\xA0-\xFF\u2013\u2014\u2022]/g, '?'));
   const pdf = FCPro.pdfEngine;
   const ui = FCPro.ui;
 
   const DRAFT_KEY = 'tkp_writer_draft_v1';
+  const DRAFT_HISTORY_KEY = 'tkp_writer_history_v1';
+
+  function loadDraftHistory() {
+    try {
+      const list = JSON.parse(localStorage.getItem(DRAFT_HISTORY_KEY) || '[]');
+      return Array.isArray(list) ? list : [];
+    } catch (_) { return []; }
+  }
+
+  function saveDraftSnapshot(docName, html, setup) {
+    const clean = sanitizeHtml(html || '');
+    const tmp = document.createElement('div');
+    tmp.innerHTML = clean;
+    const plain = (tmp.textContent || '').trim();
+    if (!plain) return;
+    const history = loadDraftHistory();
+    if (history[0] && history[0].html === clean) return;
+    history.unshift({
+      id: String(Date.now()),
+      ts: Date.now(),
+      docName: docName || 'Document',
+      snippet: plain.slice(0, 48),
+      html: clean,
+      setup: setup || null
+    });
+    try { localStorage.setItem(DRAFT_HISTORY_KEY, JSON.stringify(history.slice(0, 5))); } catch (_) {}
+  }
 
   const PAPER_SIZES_MM = {
     a4:     { w: 210, h: 297, label: 'A4 (210 × 297 mm)' },
@@ -23,6 +50,8 @@
   };
 
   const MM_TO_PT = 72 / 25.4;
+
+  const todayISO = () => (localDateISO ? localDateISO() : new Date().toISOString().slice(0, 10));
 
   const TEMPLATES = {
     blank: { name: 'Document', html: '<p><br></p>' },
@@ -42,7 +71,7 @@
     invoice: {
       name: 'Quotation_Invoice',
       html: `<p data-kind="title">QUOTATION / INVOICE</p>
-<p data-kind="subtitle">Invoice #INV-2026-001 · Date: ${new Date().toISOString().slice(0, 10)}</p>
+<p data-kind="subtitle">Invoice #INV-2027-001 · Date: ${todayISO()}</p>
 <table><thead><tr><th>Description</th><th>Qty</th><th>Rate (NPR)</th><th>Amount (NPR)</th></tr></thead>
 <tbody>
 <tr><td>UI/UX Design &amp; Prototyping</td><td>1</td><td>25,000</td><td>25,000</td></tr>
@@ -71,9 +100,9 @@
     minutes: {
       name: 'Meeting_Minutes',
       html: `<p data-kind="title">Meeting Minutes</p>
-<p data-kind="subtitle">Weekly Product Sync · ${new Date().toISOString().slice(0, 10)}</p>
+<p data-kind="subtitle">Weekly Product Sync · ${todayISO()}</p>
 <table><thead><tr><th>Date</th><th>Facilitator</th><th>Attendees</th></tr></thead>
-<tbody><tr><td>${new Date().toISOString().slice(0, 10)}</td><td>Project Lead</td><td>Design, Engineering, QA</td></tr></tbody></table>
+<tbody><tr><td>${todayISO()}</td><td>Project Lead</td><td>Design, Engineering, QA</td></tr></tbody></table>
 <h2>Key Decisions</h2>
 <ol><li>Finalize Q1 release checklist and freeze UI layout changes by Friday.</li><li>Adopt 100% browser-side document processing for user privacy.</li></ol>
 <h2>Action Items</h2>
@@ -624,19 +653,143 @@
   /* ---- Export DOCX & Markdown Helpers ---- */
   async function exportWriterToDocx(editorEl, docName) {
     if (!global.docx) throw new Error('DOCX library loading, try again.');
-    const { Document, Packer, Paragraph, TextRun, HeadingLevel } = global.docx;
+    const {
+      Document, Packer, Paragraph, TextRun, HeadingLevel, AlignmentType,
+      Table, TableRow, TableCell, WidthType, BorderStyle, ShadingType
+    } = global.docx;
+
+    const mapAlign = (el) => {
+      const a = (el?.style?.textAlign || '').toLowerCase();
+      if (a === 'center') return AlignmentType.CENTER;
+      if (a === 'right') return AlignmentType.RIGHT;
+      if (a === 'justify') return AlignmentType.JUSTIFIED;
+      return AlignmentType.LEFT;
+    };
+
+    const runsToDocx = (runs, defaults = {}) => {
+      const out = [];
+      for (const r of runs) {
+        if (r.br) { out.push(new TextRun({ break: 1 })); continue; }
+        if (!r.text) continue;
+        const hex = (r.color || defaults.color || '').replace('#', '').toUpperCase();
+        const opts = {
+          text: r.text,
+          bold: !!(r.bold || defaults.bold),
+          italics: !!(r.italic || defaults.italic),
+          strike: !!r.strike
+        };
+        if (r.underline) opts.underline = {};
+        if (r.size) opts.size = Math.round(r.size * 2);
+        if (/^[0-9A-F]{6}$/.test(hex) && hex !== '0F172A' && hex !== '000000') opts.color = hex;
+        if (r.family === 'mono') opts.font = 'Courier New';
+        out.push(new TextRun(opts));
+      }
+      return out.length ? out : [new TextRun({ text: '' })];
+    };
+
+    const tableBorder = { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' };
+    const cellBorders = { top: tableBorder, bottom: tableBorder, left: tableBorder, right: tableBorder };
     const children = [];
-    for (const el of editorEl.children) {
-      const txt = (el.textContent || '').trim();
-      if (!txt) continue;
-      const tag = el.tagName.toLowerCase();
-      if (tag === 'h1' || el.dataset?.kind === 'title') children.push(new Paragraph({ text: txt, heading: HeadingLevel.HEADING_1 }));
-      else if (tag === 'h2') children.push(new Paragraph({ text: txt, heading: HeadingLevel.HEADING_2 }));
-      else if (tag === 'h3') children.push(new Paragraph({ text: txt, heading: HeadingLevel.HEADING_3 }));
-      else children.push(new Paragraph({ children: [new TextRun({ text: txt })] }));
-    }
+
+    const pushNode = (node) => {
+      if (!node) return;
+      if (node.nodeType === 3) {
+        const txt = node.nodeValue.trim();
+        if (txt) children.push(new Paragraph({ children: [new TextRun({ text: txt })] }));
+        return;
+      }
+      if (node.nodeType !== 1) return;
+      const tag = node.tagName.toLowerCase();
+      if (node.classList?.contains('wr-page-break')) {
+        children.push(new Paragraph({ pageBreakBefore: true, children: [new TextRun({ text: '' })] }));
+        return;
+      }
+      if (tag === 'table') {
+        const trs = [...node.querySelectorAll('tr')];
+        if (!trs.length) return;
+        const colCount = Math.max(1, ...trs.map(tr => tr.children.length));
+        const colPct = Math.floor(100 / colCount);
+        const rows = trs.map(tr => {
+          const cells = [...tr.children];
+          const isHeaderRow = cells.some(c => c.tagName.toLowerCase() === 'th');
+          const rowCells = [];
+          for (let ci = 0; ci < colCount; ci++) {
+            const cellEl = cells[ci];
+            const isTh = isHeaderRow || cellEl?.tagName?.toLowerCase() === 'th';
+            const runs = cellEl ? collectRuns(cellEl, { size: 10.5, bold: isTh, family: 'sans', color: '#0f172a' }) : [];
+            const cellOpts = {
+              width: { size: colPct, type: WidthType.PERCENTAGE },
+              borders: cellBorders,
+              margins: { top: 80, bottom: 80, left: 110, right: 110 },
+              children: [new Paragraph({ children: runsToDocx(runs, { bold: isTh }) })]
+            };
+            if (isTh) cellOpts.shading = { type: ShadingType.CLEAR, fill: 'EEF2F7', color: 'auto' };
+            rowCells.push(new TableCell(cellOpts));
+          }
+          return new TableRow({ tableHeader: isHeaderRow, children: rowCells });
+        });
+        children.push(new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows }));
+        children.push(new Paragraph({ children: [new TextRun({ text: '' })] }));
+        return;
+      }
+      if (tag === 'ul' || tag === 'ol') {
+        const isTask = node.dataset?.type === 'taskList';
+        const items = [...node.children].filter(c => c.tagName.toLowerCase() === 'li');
+        items.forEach((li, idx) => {
+          const chk = isTask ? li.querySelector('input[type="checkbox"]') : null;
+          const prefix = isTask ? (chk?.checked ? '☑ ' : '☐ ') : (tag === 'ol' ? `${idx + 1}. ` : '• ');
+          const runs = collectRuns(li, { size: 11, family: 'sans', color: '#0f172a' });
+          children.push(new Paragraph({
+            indent: { left: 360 },
+            spacing: { after: 60 },
+            children: [new TextRun({ text: prefix, bold: tag === 'ol' }), ...runsToDocx(runs)]
+          }));
+        });
+        return;
+      }
+      if (tag === 'pre') {
+        const lines = (node.textContent || '').replace(/\r/g, '').split('\n');
+        lines.forEach(cl => {
+          children.push(new Paragraph({
+            spacing: { after: 20 },
+            children: [new TextRun({ text: cl, font: 'Courier New', size: 19 })]
+          }));
+        });
+        return;
+      }
+      if (tag === 'hr') {
+        children.push(new Paragraph({ thematicBreak: true, children: [new TextRun({ text: '' })] }));
+        return;
+      }
+      if (node.querySelector?.('table, ul, ol, h1, h2, h3, h4, blockquote, pre') && tag === 'div' && !node.classList.contains('wr-callout')) {
+        for (const ch of node.childNodes) pushNode(ch);
+        return;
+      }
+      const txt = (node.textContent || '').trim();
+      if (!txt) return;
+      const kind = node.dataset?.kind || '';
+      const alignment = mapAlign(node);
+      if (tag === 'h1' || kind === 'title') {
+        const runs = collectRuns(node, { size: 18, bold: true, family: 'sans', color: '#0f172a' });
+        children.push(new Paragraph({ heading: HeadingLevel.HEADING_1, alignment, children: runsToDocx(runs, { bold: true }) }));
+      } else if (tag === 'h2' || kind === 'subtitle') {
+        const runs = collectRuns(node, { size: 14, bold: tag === 'h2', family: 'sans', color: '#0f172a' });
+        children.push(new Paragraph({ heading: HeadingLevel.HEADING_2, alignment, children: runsToDocx(runs, { bold: tag === 'h2' }) }));
+      } else if (tag === 'h3' || tag === 'h4') {
+        const runs = collectRuns(node, { size: 12, bold: true, family: 'sans', color: '#0f172a' });
+        children.push(new Paragraph({ heading: HeadingLevel.HEADING_3, alignment, children: runsToDocx(runs, { bold: true }) }));
+      } else if (tag === 'blockquote') {
+        const runs = collectRuns(node, { size: 11, italic: true, family: 'sans', color: '#475569' });
+        children.push(new Paragraph({ indent: { left: 420 }, alignment, children: runsToDocx(runs, { italic: true }) }));
+      } else {
+        const runs = collectRuns(node, { size: 11, family: 'sans', color: '#0f172a' });
+        children.push(new Paragraph({ alignment, spacing: { after: 100 }, children: runsToDocx(runs) }));
+      }
+    };
+
+    for (const ch of editorEl.childNodes) pushNode(ch);
     if (!children.length) children.push(new Paragraph({ text: '' }));
-    const d = new Document({ sections: [{ children }] });
+    const d = new Document({ title: docName || 'Document', sections: [{ children }] });
     return Packer.toBlob(d);
   }
 
@@ -695,12 +848,12 @@
     let selectedImg = null;
     let activeTableCell = null;
 
-    // Restore auto-saved draft if present
+    // Restore auto-saved draft if present (sanitized!)
     let initialHtml = TEMPLATES.blank.html;
     try {
       const saved = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
       if (saved && saved.html) {
-        initialHtml = saved.html;
+        initialHtml = sanitizeHtml(saved.html) || TEMPLATES.blank.html;
         if (saved.docName) docName = saved.docName;
         if (saved.setup) setup = { ...setup, ...saved.setup };
       }
@@ -721,6 +874,7 @@
                 <button type="button" data-tpl="resume">Resume / CV</button>
                 <button type="button" data-tpl="minutes">Meeting Minutes</button>
                 <button type="button" data-tpl="report">Project Report</button>
+                <div id="wr-draft-history"></div>
               </div>
             </div>
             <label class="wr-btn" title="Open DOCX, MD, HTML, TXT or PDF" style="cursor:pointer;">Open<input type="file" class="sr-only" id="wr-open-file" accept=".html,.htm,.md,.markdown,.txt,.docx,.pdf"></label>
@@ -1090,10 +1244,46 @@
     const onDocClick = (e) => { if (!e.target.closest('.wr-menu-wrap')) closeAllMenus(); };
     document.addEventListener('click', onDocClick);
 
-    // Templates
+    const hasWrittenContent = () => (editor.innerText || '').trim().length > 0;
+    const confirmReplace = (actionLabel) => {
+      if (!hasWrittenContent()) return true;
+      const ok = global.confirm(`Replace your current document (${actionLabel})? A backup will be saved in New ▾ → Recent Drafts.`);
+      if (ok) {
+        saveDraftSnapshot(nameInput.value || docName, editor.innerHTML, setup);
+        renderDraftHistoryMenu();
+      }
+      return ok;
+    };
+
+    const renderDraftHistoryMenu = () => {
+      const host = root.querySelector('#wr-draft-history');
+      if (!host) return;
+      const list = loadDraftHistory();
+      if (!list.length) { host.innerHTML = ''; return; }
+      host.innerHTML = `<div class="wr-dd-sep"></div><div style="padding:4px 10px;font-size:0.7rem;font-weight:700;color:var(--text-tertiary);text-transform:uppercase;">Recent Drafts</div>` +
+        list.map(d => `<button type="button" data-restore-draft="${escapeHtml(d.id)}" title="${escapeHtml(d.snippet)}">↺ ${escapeHtml(d.docName)}</button>`).join('');
+      host.querySelectorAll('[data-restore-draft]').forEach(b => b.addEventListener('click', () => {
+        const target = loadDraftHistory().find(x => x.id === b.dataset.restoreDraft);
+        if (!target) return;
+        if (hasWrittenContent()) saveDraftSnapshot(nameInput.value || docName, editor.innerHTML, setup);
+        editor.innerHTML = sanitizeHtml(target.html) || '<p><br></p>';
+        nameInput.value = target.docName || 'Document';
+        docName = nameInput.value;
+        if (target.setup) setup = { ...setup, ...target.setup };
+        closeAllMenus();
+        applySheetLayout();
+        scheduleAutoSave();
+        renderDraftHistoryMenu();
+        showToast('Draft restored', 'success', 1800);
+      }));
+    };
+    renderDraftHistoryMenu();
+
+    // Templates (asks before replacing non-empty text & saves a backup snapshot)
     root.querySelectorAll('#wr-new-menu [data-tpl]').forEach(btn => btn.addEventListener('click', () => {
       const tpl = TEMPLATES[btn.dataset.tpl] || TEMPLATES.blank;
-      editor.innerHTML = tpl.html;
+      if (!confirmReplace(`load "${tpl.name}"`)) { closeAllMenus(); return; }
+      editor.innerHTML = sanitizeHtml(tpl.html);
       nameInput.value = tpl.name;
       docName = tpl.name;
       closeAllMenus();
@@ -1438,22 +1628,23 @@
       scheduleAutoSave();
     });
 
-    // Open File (DOCX, MD, HTML, TXT, PDF)
-    const openFileIntoEditor = async (f) => {
+    // Open File (DOCX, MD, HTML, TXT, PDF) — sanitized & confirms before replacing non-empty work
+    const openFileIntoEditor = async (f, { skipConfirm = false } = {}) => {
       if (!f) return;
+      if (!skipConfirm && !confirmReplace(`open "${f.name}"`)) return;
       const ext = f.name.split('.').pop()?.toLowerCase() || '';
       nameInput.value = getBaseName(f.name);
       try {
         if (ext === 'docx' && global.mammoth) {
           const res = await global.mammoth.convertToHtml({ arrayBuffer: await f.arrayBuffer() });
-          editor.innerHTML = res.value || '<p><br></p>';
+          editor.innerHTML = sanitizeHtml(res.value) || '<p><br></p>';
         } else if ((ext === 'md' || ext === 'markdown') && global.marked) {
-          editor.innerHTML = global.marked.parse(await f.text());
+          editor.innerHTML = sanitizeHtml(global.marked.parse(await f.text())) || '<p><br></p>';
         } else if (ext === 'html' || ext === 'htm') {
           const parsed = new DOMParser().parseFromString(await f.text(), 'text/html');
           const metaSetup = parsed.querySelector('meta[name="tkp-setup"]');
           if (metaSetup) { try { setup = { ...setup, ...JSON.parse(metaSetup.content) }; } catch (_) {} }
-          editor.innerHTML = parsed.body?.innerHTML || '<p><br></p>';
+          editor.innerHTML = sanitizeHtml(parsed.body?.innerHTML || '') || '<p><br></p>';
         } else if (ext === 'pdf') {
           const pagesData = await pdf.extractTextFromPdf(f, { pageRange: 'all' });
           editor.innerHTML = pagesData.map(pg => pg.text.split(/\n+/).filter(Boolean).map(l => `<p>${escapeHtml(l)}</p>`).join('')).join('<div class="wr-page-break" contenteditable="false"><span>Page Break</span></div>') || '<p><br></p>';
@@ -1465,7 +1656,7 @@
         scheduleAutoSave();
         showToast(`Opened ${f.name}`, 'success', 1800);
       } catch (err) {
-        showToast(err.message || 'Could not open file', 'error');
+        showToast(FCPro.utils.formatPdfError ? FCPro.utils.formatPdfError(err) : (err.message || 'Could not open file'), 'error');
       }
     };
     root.querySelector('#wr-open-file').addEventListener('change', e => { openFileIntoEditor(e.target.files?.[0]); e.target.value = ''; });
@@ -1473,7 +1664,7 @@
     // Save HTML Draft
     const saveHtmlDraft = () => {
       const nm = (nameInput.value || 'Document').trim();
-      const html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>${escapeHtml(nm)}</title><meta name="tkp-setup" content="${escapeHtml(JSON.stringify(setup))}"></head><body>${editor.innerHTML}</body></html>`;
+      const html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>${escapeHtml(nm)}</title><meta name="tkp-setup" content="${escapeHtml(JSON.stringify(setup))}"></head><body>${sanitizeHtml(editor.innerHTML)}</body></html>`;
       FCPro.utils.downloadBlob(new Blob([html], { type: 'text/html;charset=utf-8' }), `${nm}.html`);
       showToast('HTML draft saved', 'success', 1600);
     };
@@ -1494,10 +1685,11 @@
         } else if (act === 'print') {
           const w = global.open('', '_blank', 'width=900,height=700');
           if (!w) return showToast('Allow popups to open print view.', 'warning');
-          w.document.write(`<!DOCTYPE html><html><head><title>${escapeHtml(nm)}</title><style>body{font-family:${setup.defaultFont};font-size:${setup.baseSize}pt;line-height:${setup.lineSpacing};margin:${setup.marginMm}mm;color:#0f172a;}table{border-collapse:collapse;width:100%;}th,td{border:1px solid #94a3b8;padding:6px;}th{background:#f1f5f9;}blockquote{border-left:3px solid #cbd5e1;padding-left:12px;color:#475569;}.wr-page-break{page-break-after:always;height:0;overflow:hidden;}</style></head><body>${editor.innerHTML}</body></html>`);
+          w.document.write(`<!DOCTYPE html><html><head><title>${escapeHtml(nm)}</title><style>body{font-family:${escapeHtml(setup.defaultFont)};font-size:${setup.baseSize}pt;line-height:${setup.lineSpacing};margin:${setup.marginMm}mm;color:#0f172a;}table{border-collapse:collapse;width:100%;}th,td{border:1px solid #94a3b8;padding:6px;}th{background:#f1f5f9;}blockquote{border-left:3px solid #cbd5e1;padding-left:12px;color:#475569;}.wr-page-break{page-break-after:always;height:0;overflow:hidden;}</style></head><body>${sanitizeHtml(editor.innerHTML)}</body></html>`);
           w.document.close();
           setTimeout(() => { w.focus(); w.print(); }, 250);
         } else if (act === 'clear-doc') {
+          if (!confirmReplace('clear document')) return;
           editor.innerHTML = '<p><br></p>';
           nameInput.value = 'Document';
           updateCountsAndOutline();
@@ -1544,16 +1736,21 @@
     };
     document.addEventListener('keydown', onKeyDown);
 
+    // Allow Start New to confirm & archive the current letter safely
+    FCPro._writerGuard = () => confirmReplace('start fresh');
+
     applySheetLayout();
-    if (initialFiles.length) openFileIntoEditor(initialFiles[0]);
+    if (initialFiles.length) openFileIntoEditor(initialFiles[0], { skipConfirm: true });
 
     return () => {
+      if (FCPro._writerGuard) FCPro._writerGuard = null;
       document.removeEventListener('click', onDocClick);
       document.removeEventListener('keydown', onKeyDown);
       clearTimeout(saveTimer);
     };
   }
 
+  FCPro.writerDrafts = { loadHistory: loadDraftHistory, saveSnapshot: saveDraftSnapshot };
   FCPro.pdfTools = Object.assign(FCPro.pdfTools || {}, {
     'write-pdf': mountWritePdf
   });

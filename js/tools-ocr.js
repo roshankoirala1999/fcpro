@@ -216,7 +216,7 @@
     const { PDFDocument } = global.PDFLib;
     const files = [...new Set(pages.map(p => p.file))];
     const whole = files.length === 1 && pages[0].pdfIndex !== undefined;
-    const load = async file => PDFDocument.load(await file.arrayBuffer(), { ignoreEncryption: true });
+    const load = async file => FCPro.pdfEngine.loadPdfLibDoc(file);
     const doc = whole ? await load(files[0]) : await PDFDocument.create();
     const sources = new Map();
     const font = blankFont(doc);

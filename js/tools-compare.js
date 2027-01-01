@@ -402,7 +402,7 @@
 
   async function exportAnnotatedPdf(fileA, fileB, allChanges) {
     const { PDFDocument, StandardFonts, rgb } = global.PDFLib;
-    const pdfDoc = await PDFDocument.load(new Uint8Array(await fileB.arrayBuffer()), { ignoreEncryption: true });
+    const pdfDoc = await FCPro.pdfEngine.loadPdfLibDoc(fileB);
     const pages = pdfDoc.getPages();
     const fontReg = await pdfDoc.embedFont(StandardFonts.Helvetica);
     const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);

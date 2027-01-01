@@ -1098,36 +1098,36 @@
             </div>
 
             <div class="field">
-              <label class="field-label"><span>Principal Amount</span><span class="range-value" id="fin-emi-p-val">100,000</span></label>
+              <label class="field-label" for="fin-emi-p"><span>Principal Amount</span><span class="range-value" id="fin-emi-p-val">100,000</span></label>
               <input type="number" id="fin-emi-p" class="input" value="100000" step="1">
-              <input type="range" id="fin-emi-p-range" class="range" min="1000" max="${maxPrincipal}" step="1000" value="100000" style="margin-top:6px;">
+              <input type="range" id="fin-emi-p-range" class="range" min="1000" max="${maxPrincipal}" step="1000" value="100000" aria-label="Principal Amount slider" style="margin-top:6px;">
             </div>
 
             <div class="field">
-              <label class="field-label"><span>Interest Rate</span><span class="range-value" id="fin-emi-r-val">10.00%</span></label>
+              <label class="field-label" for="fin-emi-r"><span>Interest Rate</span><span class="range-value" id="fin-emi-r-val">10.00%</span></label>
               <div style="display:flex;gap:8px;">
                 <input type="number" id="fin-emi-r" class="input" value="10" step="any">
-                <select id="fin-emi-r-unit" class="select" style="max-width:120px;">
+                <select id="fin-emi-r-unit" class="select" aria-label="Interest Rate unit" style="max-width:120px;">
                   <option value="yearly">Yearly</option>
                   <option value="monthly">Monthly</option>
                 </select>
               </div>
-              <input type="range" id="fin-emi-r-range" class="range" min="0.1" max="30" step="0.1" value="10" style="margin-top:6px;">
+              <input type="range" id="fin-emi-r-range" class="range" min="0.1" max="30" step="0.1" value="10" aria-label="Interest Rate slider" style="margin-top:6px;">
             </div>
 
             <div class="field">
-              <label class="field-label"><span>Time Period</span><span class="range-value" id="fin-emi-t-val">24 Months</span></label>
+              <label class="field-label" for="fin-emi-t"><span>Time Period</span><span class="range-value" id="fin-emi-t-val">24 Months</span></label>
               <div style="display:flex;gap:8px;align-items:center;">
                 <input type="number" id="fin-emi-t" class="input" value="24" step="1">
                 <span class="fmt-chip" style="padding:9px 12px;font-size:0.8rem;">Months</span>
               </div>
-              <input type="range" id="fin-emi-t-range" class="range" min="1" max="360" step="1" value="24" style="margin-top:6px;">
+              <input type="range" id="fin-emi-t-range" class="range" min="1" max="360" step="1" value="24" aria-label="Time Period slider" style="margin-top:6px;">
             </div>
 
             <div class="field">
-              <label class="field-label">EMI / Amount</label>
+              <label class="field-label" for="fin-emi-a">EMI / Amount</label>
               <input type="number" id="fin-emi-a" class="input" value="0.00" step="0.01" readonly style="font-family:var(--font-mono);font-weight:700;">
-              <div id="fin-emi-msg" class="hidden" style="margin-top:8px;padding:9px 12px;border-radius:8px;background:var(--danger-bg);color:var(--danger);font-size:0.82rem;font-weight:600;"></div>
+              <div id="fin-emi-msg" class="hidden" role="alert" style="margin-top:8px;padding:9px 12px;border-radius:8px;background:var(--danger-bg);color:var(--danger);font-size:0.82rem;font-weight:600;"></div>
             </div>
 
             <button type="button" class="btn btn-primary btn-lg btn-block" id="fin-dl-open">Download Breakdown PDF</button>
@@ -1135,7 +1135,7 @@
 
           <div id="fin-rd-section" class="hidden">
             <div class="field">
-              <label class="field-label">Deposit Frequency</label>
+              <label class="field-label" for="fin-rd-freq">Deposit Frequency</label>
               <select id="fin-rd-freq" class="select">
                 <option value="1" selected>Monthly</option>
                 <option value="3">Quarterly</option>
@@ -1145,16 +1145,16 @@
             </div>
 
             <div class="field">
-              <label class="field-label"><span id="fin-rd-deposit-label">Monthly Deposit</span><span class="range-value" id="fin-rd-p-val">5,000</span></label>
+              <label class="field-label" for="fin-rd-p"><span id="fin-rd-deposit-label">Monthly Deposit</span><span class="range-value" id="fin-rd-p-val">5,000</span></label>
               <input type="number" id="fin-rd-p" class="input" value="5000" step="1">
-              <input type="range" id="fin-rd-p-range" class="range" min="500" max="500000" step="500" value="5000" style="margin-top:6px;">
+              <input type="range" id="fin-rd-p-range" class="range" min="500" max="500000" step="500" value="5000" aria-label="Deposit amount slider" style="margin-top:6px;">
             </div>
 
             <div class="field">
-              <label class="field-label">Return Rate (Annual %)</label>
+              <label class="field-label" for="fin-rd-r">Return Rate (Annual %)</label>
               <div style="display:flex;gap:8px;">
                 <input type="number" id="fin-rd-r" class="input" value="8" step="any">
-                <select id="fin-rd-comp" class="select" style="max-width:155px;">
+                <select id="fin-rd-comp" class="select" aria-label="Compounding frequency" style="max-width:155px;">
                   <option value="1">Monthly Comp.</option>
                   <option value="3">Quarterly Comp.</option>
                   <option value="12">Yearly Comp.</option>
@@ -1163,7 +1163,7 @@
             </div>
 
             <div class="field">
-              <label class="field-label">Time Period (Months)</label>
+              <label class="field-label" for="fin-rd-t">Time Period (Months)</label>
               <div style="display:flex;gap:8px;align-items:center;">
                 <input type="number" id="fin-rd-t" class="input" value="60" step="1">
                 <span class="fmt-chip" style="padding:9px 12px;font-size:0.8rem;">Months</span>
@@ -1197,15 +1197,15 @@
       </div>
 
       <!-- Max Range Modal -->
-      <div id="fin-range-modal" class="modal-backdrop hidden">
+      <div id="fin-range-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="fin-range-title">
         <div class="modal-box" style="max-width:420px;">
           <header class="modal-header">
-            <h3 style="font-size:1rem;font-weight:700;">Slider Range</h3>
-            <button type="button" class="btn btn-secondary btn-xs" id="fin-range-close">✕</button>
+            <h3 id="fin-range-title" style="font-size:1rem;font-weight:700;">Slider Range</h3>
+            <button type="button" class="btn btn-secondary btn-xs" id="fin-range-close" aria-label="Close">✕</button>
           </header>
           <div class="modal-body">
             <div class="field">
-              <label class="field-label">Max Principal Range (NPR)</label>
+              <label class="field-label" for="fin-set-max-p">Max Principal Range (NPR)</label>
               <input type="number" id="fin-set-max-p" class="input" value="${maxPrincipal}">
             </div>
             <button type="button" class="btn btn-primary btn-block" id="fin-range-save">Save</button>
@@ -1214,11 +1214,11 @@
       </div>
 
       <!-- PDF Export Modal -->
-      <div id="fin-dl-modal" class="modal-backdrop hidden">
+      <div id="fin-dl-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="fin-dl-title">
         <div class="modal-box" style="max-width:440px;">
           <header class="modal-header">
-            <h3 style="font-size:1rem;font-weight:700;">Export EMI Breakdown PDF</h3>
-            <button type="button" class="btn btn-secondary btn-xs" id="fin-dl-close">✕</button>
+            <h3 id="fin-dl-title" style="font-size:1rem;font-weight:700;">Export EMI Breakdown PDF</h3>
+            <button type="button" class="btn btn-secondary btn-xs" id="fin-dl-close" aria-label="Close">✕</button>
           </header>
           <div class="modal-body">
             <div class="seg-group" style="margin-bottom:14px;">
@@ -1226,8 +1226,8 @@
               <button type="button" class="seg-btn" id="fin-btn-cst">Custom Format</button>
             </div>
             <div id="fin-cst-fields" class="hidden">
-              <div class="field"><label class="field-label">Generated by</label><input type="text" id="fin-dl-name" class="input" placeholder="RK"></div>
-              <div class="field"><label class="field-label">Date</label><input type="date" id="fin-dl-date" class="input"></div>
+              <div class="field"><label class="field-label" for="fin-dl-name">Generated by</label><input type="text" id="fin-dl-name" class="input" placeholder="RK"></div>
+              <div class="field"><label class="field-label" for="fin-dl-date">Date</label><input type="date" id="fin-dl-date" class="input"></div>
             </div>
             <button type="button" class="btn btn-primary btn-lg btn-block" id="fin-dl-exec">Export Now</button>
           </div>
@@ -1296,7 +1296,7 @@
         emiExact.R_annual = parseFloat(q('#fin-emi-r').value) || 0;
         emiExact.isRateYearly = q('#fin-emi-r-unit').value === 'yearly';
       }
-      if (ro !== 'fin-emi-t') emiExact.n_months = parseInt(q('#fin-emi-t').value, 10) || 0;
+      if (ro !== 'fin-emi-t') emiExact.n_months = parseFloat(q('#fin-emi-t').value) || 0;
       if (ro !== 'fin-emi-a') emiExact.A = parseFloat(q('#fin-emi-a').value) || 0;
     }
 
@@ -1310,12 +1310,44 @@
       q('#fin-emi-r-unit').value = emiExact.isRateYearly ? 'yearly' : 'monthly';
       q('#fin-emi-r-range').value = emiExact.R_annual;
 
-      const dispM = isFinite(emiExact.n_months) ? Math.round(emiExact.n_months) : 0;
+      const isFracTenure = isFinite(emiExact.n_months) && Math.abs(emiExact.n_months - Math.round(emiExact.n_months)) > 0.01;
+      const dispM = isFinite(emiExact.n_months) ? (isFracTenure ? Number(emiExact.n_months.toFixed(2)) : Math.round(emiExact.n_months)) : 0;
       if (document.activeElement?.id !== 'fin-emi-t') q('#fin-emi-t').value = dispM;
-      q('#fin-emi-t-val').textContent = `${dispM} Months`;
-      q('#fin-emi-t-range').value = dispM;
+      q('#fin-emi-t-val').textContent = isFracTenure ? `${emiExact.n_months.toFixed(1)} Months` : `${Math.round(dispM)} Months`;
+      q('#fin-emi-t-range').value = Math.round(dispM);
 
       if (document.activeElement?.id !== 'fin-emi-a') q('#fin-emi-a').value = emiExact.A.toFixed(2);
+    }
+
+    function simulateAmortizationTotal(P, A, rMonthly, maxMonths = 1200) {
+      let balance = P;
+      let totalPaid = 0;
+      let fullMonths = 0;
+      let finalPayment = 0;
+      while (balance > 0.005 && fullMonths < maxMonths) {
+        const interest = balance * rMonthly;
+        const due = balance + interest;
+        if (due <= A + 0.005) {
+          finalPayment = due;
+          totalPaid += due;
+          balance = 0;
+          break;
+        }
+        balance = due - A;
+        totalPaid += A;
+        fullMonths++;
+      }
+      return { totalPaid, interest: Math.max(0, totalPaid - P), fullMonths, finalPayment };
+    }
+
+    function showEmiError(text) {
+      const msgBox = q('#fin-emi-msg');
+      msgBox.textContent = text;
+      msgBox.classList.remove('hidden');
+      syncModelToInputs();
+      q('#fin-total-val').textContent = '—';
+      q('#fin-interest-text').textContent = '—';
+      updateChart(0, 0);
     }
 
     function computeEmiFromModel() {
@@ -1329,62 +1361,90 @@
         if (P > 0 && n > 0 && r_monthly >= 0) {
           A = r_monthly === 0 ? (P / n) : (P * r_monthly * Math.pow(1 + r_monthly, n) / (Math.pow(1 + r_monthly, n) - 1));
           emiExact.A = A;
+        } else {
+          emiExact.A = 0;
+          syncModelToInputs();
+          q('#fin-total-val').textContent = '—';
+          q('#fin-interest-text').textContent = 'Total Interest: —';
+          updateChart(0, 0);
+          return;
         }
         totalPaid = emiExact.A * emiExact.n_months;
-        interest = totalPaid - emiExact.P;
+        interest = Math.max(0, totalPaid - emiExact.P);
       } else if (emiTarget === 'principal') {
         if (A > 0 && n > 0) {
           P = r_monthly === 0 ? A * n : Math.round(A * ((Math.pow(1 + r_monthly, n) - 1) / (r_monthly * Math.pow(1 + r_monthly, n))));
           emiExact.P = P;
-        }
-        totalPaid = emiExact.A * emiExact.n_months;
-        interest = totalPaid - emiExact.P;
-      } else if (emiTarget === 'time') {
-        if (P > 0 && A > 0 && P < A * 1000) {
-          if (r_monthly === 0) {
-            emiExact.n_months = Math.round(P / A);
-          } else {
-            const minEMI = P * r_monthly;
-            if (A <= minEMI) {
-              msgBox.textContent = `EMI must be > Rs. ${minEMI.toFixed(2)} to repay the loan.`;
-              msgBox.classList.remove('hidden');
-              emiExact.n_months = Infinity;
-              syncModelToInputs();
-              q('#fin-total-val').textContent = '—';
-              q('#fin-interest-text').textContent = '—';
-              updateChart(0, 0);
-              return;
-            }
-            emiExact.n_months = Math.round(Math.log(A / (A - minEMI)) / Math.log(1 + r_monthly));
-          }
-        }
-        totalPaid = emiExact.A * emiExact.n_months;
-        interest = totalPaid - emiExact.P;
-      } else if (emiTarget === 'rate') {
-        if (P > 0 && A > 0 && n > 0 && A * n > P) {
-          let lo = 1e-6, hi = 1;
-          const f = r => P * r - A * (1 - Math.pow(1 + r, -n));
-          let flo = f(lo), fhi = f(hi);
-          if (flo * fhi > 0) { hi = 5; fhi = f(hi); }
-          if (flo * fhi > 0) {
-            msgBox.textContent = 'Cannot find exact rate for these inputs.';
-            msgBox.classList.remove('hidden');
-            emiExact.R_annual = 0;
-          } else {
-            for (let i = 0; i < 50; i++) {
-              const mid = (lo + hi) / 2;
-              const fmid = f(mid);
-              if (Math.abs(fmid) < 1e-10 || (hi - lo) < 1e-12) { r_monthly = mid; break; }
-              if (fmid * flo < 0) { hi = mid; fhi = fmid; } else { lo = mid; flo = fmid; }
-            }
-            r_monthly = (lo + hi) / 2;
-            emiExact.R_annual = isYearly ? r_monthly * 12 * 100 : r_monthly * 100;
-          }
         } else {
-          emiExact.R_annual = 0;
+          emiExact.P = 0;
+          syncModelToInputs();
+          q('#fin-total-val').textContent = '—';
+          q('#fin-interest-text').textContent = 'Total Interest: —';
+          updateChart(0, 0);
+          return;
         }
         totalPaid = emiExact.A * emiExact.n_months;
-        interest = totalPaid - emiExact.P;
+        interest = Math.max(0, totalPaid - emiExact.P);
+      } else if (emiTarget === 'time') {
+        if (!(P > 0 && A > 0)) {
+          emiExact.n_months = 0;
+          syncModelToInputs();
+          q('#fin-total-val').textContent = '—';
+          q('#fin-interest-text').textContent = 'Total Interest: —';
+          updateChart(0, 0);
+          return;
+        }
+        if (r_monthly === 0) {
+          emiExact.n_months = P / A;
+          totalPaid = P;
+          interest = 0;
+        } else {
+          const minEMI = P * r_monthly;
+          if (A <= minEMI) {
+            emiExact.n_months = Infinity;
+            showEmiError(`EMI must be > Rs. ${minEMI.toFixed(2)} to repay the loan.`);
+            return;
+          }
+          // Exact unrounded tenure + exact amortization counting the smaller final payment!
+          emiExact.n_months = Math.log(A / (A - minEMI)) / Math.log(1 + r_monthly);
+          const sim = simulateAmortizationTotal(P, A, r_monthly);
+          totalPaid = sim.totalPaid;
+          interest = sim.interest;
+        }
+      } else if (emiTarget === 'rate') {
+        if (!(P > 0 && A > 0 && n > 0)) {
+          emiExact.R_annual = 0;
+          syncModelToInputs();
+          q('#fin-total-val').textContent = '—';
+          q('#fin-interest-text').textContent = 'Total Interest: —';
+          updateChart(0, 0);
+          return;
+        }
+        if (A * n <= P) {
+          emiExact.R_annual = 0;
+          const minNeeded = (P / n).toFixed(2);
+          showEmiError(`EMI is too low — must be > Rs. ${minNeeded} for ${Math.round(n)} months to cover Principal.`);
+          return;
+        }
+        let lo = 1e-6, hi = 1;
+        const f = r => P * r - A * (1 - Math.pow(1 + r, -n));
+        let flo = f(lo), fhi = f(hi);
+        if (flo * fhi > 0) { hi = 5; fhi = f(hi); }
+        if (flo * fhi > 0) {
+          emiExact.R_annual = 0;
+          showEmiError('Cannot find exact rate for these inputs.');
+          return;
+        }
+        for (let i = 0; i < 60; i++) {
+          const mid = (lo + hi) / 2;
+          const fmid = f(mid);
+          if (Math.abs(fmid) < 1e-10 || (hi - lo) < 1e-12) { r_monthly = mid; break; }
+          if (fmid * flo < 0) { hi = mid; fhi = fmid; } else { lo = mid; flo = fmid; }
+        }
+        r_monthly = (lo + hi) / 2;
+        emiExact.R_annual = isYearly ? r_monthly * 12 * 100 : r_monthly * 100;
+        totalPaid = emiExact.A * emiExact.n_months;
+        interest = Math.max(0, totalPaid - emiExact.P);
       }
 
       syncModelToInputs();
@@ -1401,7 +1461,12 @@
       const depFreq = parseFloat(q('#fin-rd-freq').value);
       q('#fin-rd-p-val').textContent = P.toLocaleString('en-US');
 
-      if (P <= 0 || totalMonths <= 0) { updateChart(0, 0); return; }
+      if (P <= 0 || totalMonths <= 0) {
+        q('#fin-total-val').textContent = '—';
+        q('#fin-interest-text').textContent = 'Total Interest: —';
+        updateChart(0, 0);
+        return;
+      }
       const n = Math.floor(totalMonths / depFreq);
       const r_period = r === 0 ? 0 : (r / 100) / (12 / compFreq);
       let maturity = 0, invested = 0;
@@ -1436,26 +1501,29 @@
       doc.text(`Date: ${dlDate}`, 14, 36);
       doc.setDrawColor(226, 232, 240); doc.setLineWidth(0.5); doc.line(14, 40, 196, 40);
 
+      const tenureLbl = Math.abs(n_exact - Math.round(n_exact)) > 0.01 ? `${n_exact.toFixed(1)} mo` : `${Math.round(n_exact)} months`;
       doc.setTextColor(15, 23, 42); doc.setFontSize(11); doc.setFont('helvetica', 'bold');
       doc.text(`Principal: Rs. ${P.toLocaleString()}`, 14, 48);
       doc.text(`Rate: ${R_annual.toFixed(2)}% (${isYearly ? 'Yearly' : 'Monthly'})`, 70, 48);
       doc.text(`EMI: Rs. ${A.toFixed(2)}`, 130, 48);
-      doc.text(`Tenure: ${n_exact} months`, 170, 48);
+      doc.text(`Tenure: ${tenureLbl}`, 170, 48);
 
       const bodyData = [];
       let balance = P;
-      const fullMonths = Math.floor(n_exact);
-      for (let m = 1; m <= fullMonths; m++) {
+      let m = 0;
+      const maxM = Math.min(1200, Math.ceil(n_exact) + 1);
+      while (balance > 0.005 && m < maxM) {
+        m++;
         const interest = balance * r_monthly;
+        const due = balance + interest;
+        if (due <= A + 0.005 || m === Math.ceil(n_exact) && balance - (A - interest) < 0.05) {
+          bodyData.push([m, due.toFixed(2), balance.toFixed(2), interest.toFixed(2), '0.00']);
+          balance = 0;
+          break;
+        }
         const principalPart = A - interest;
         balance = Math.max(0, balance - principalPart);
         bodyData.push([m, A.toFixed(2), principalPart.toFixed(2), interest.toFixed(2), balance.toFixed(2)]);
-      }
-      const frac = n_exact - fullMonths;
-      if (frac > 0 && balance > 0) {
-        const interest = balance * r_monthly * frac;
-        const lastPayment = balance + interest;
-        bodyData.push([fullMonths + 1, lastPayment.toFixed(2), (lastPayment - interest).toFixed(2), interest.toFixed(2), '0.00']);
       }
 
       doc.autoTable({
@@ -1470,7 +1538,7 @@
         alternateRowStyles: { fillColor: [248, 250, 252] },
         didDrawPage: (data) => {
           doc.setFontSize(9); doc.setFont('helvetica', 'normal'); doc.setTextColor(148, 163, 184);
-          doc.text('Generated by bit.ly/toolkitnp', data.settings.margin.left, doc.internal.pageSize.height - 10);
+          doc.text('Generated by Toolkit Pro', data.settings.margin.left, doc.internal.pageSize.height - 10);
           doc.text(`Page ${doc.internal.getNumberOfPages()}`, doc.internal.pageSize.width - data.settings.margin.right - 15, doc.internal.pageSize.height - 10);
         }
       });
@@ -1521,7 +1589,7 @@
     q('#fin-rd-t').addEventListener('input', calcRD);
 
     // Range Settings Modal
-    q('#fin-range-btn').addEventListener('click', () => q('#fin-range-modal').classList.remove('hidden'));
+    q('#fin-range-btn').addEventListener('click', () => { q('#fin-range-modal').classList.remove('hidden'); q('#fin-set-max-p')?.focus(); });
     q('#fin-range-close').addEventListener('click', () => q('#fin-range-modal').classList.add('hidden'));
     q('#fin-range-save').addEventListener('click', () => {
       maxPrincipal = Math.max(10000, parseInt(q('#fin-set-max-p').value, 10) || 10000000);
@@ -1532,11 +1600,11 @@
       showToast('Slider range updated', 'success', 2000);
     });
 
-    // PDF Export Modal
+    // PDF Export Modal (uses local date so 00:00-05:45 NPT shows today, not yesterday!)
     q('#fin-dl-open').addEventListener('click', () => {
-      if (!(emiExact.P > 0 && emiExact.A > 0 && emiExact.n_months > 0)) return showToast('Compute a valid EMI first.', 'warning');
+      if (!(emiExact.P > 0 && emiExact.A > 0 && isFinite(emiExact.n_months) && emiExact.n_months > 0)) return showToast('Compute a valid EMI first.', 'warning');
       q('#fin-dl-modal').classList.remove('hidden');
-      q('#fin-dl-date').valueAsDate = new Date();
+      q('#fin-dl-date').value = FCPro.utils.localDateISO ? FCPro.utils.localDateISO() : new Date().toISOString().slice(0, 10);
     });
     q('#fin-dl-close').addEventListener('click', () => q('#fin-dl-modal').classList.add('hidden'));
     q('#fin-btn-std').addEventListener('click', () => { dlMode = 'standard'; q('#fin-btn-std').classList.add('active'); q('#fin-btn-cst').classList.remove('active'); q('#fin-cst-fields').classList.add('hidden'); });
@@ -1548,7 +1616,10 @@
         const n = q('#fin-dl-name').value.trim();
         const d = q('#fin-dl-date').value;
         if (n) genName = n;
-        if (d) dlDate = new Date(d).toLocaleDateString();
+        if (d) {
+          const [yy, mm, dd] = d.split('-').map(Number);
+          dlDate = new Date(yy, (mm || 1) - 1, dd || 1).toLocaleDateString();
+        }
       }
       generateBreakdownPDF(genName, dlDate);
       q('#fin-dl-modal').classList.add('hidden');

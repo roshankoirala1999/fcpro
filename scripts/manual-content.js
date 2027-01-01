@@ -27,8 +27,13 @@ module.exports = {
     },
     'compress-pdf': {
       name: 'Compress PDF',
-      working: 'Vector-preserving compressor re-encodes embedded raster images at controlled quality/DPI while keeping all text, links, and fonts razor-sharp. Includes Smart, Balanced, Lossless, Extreme, and Target KB with 1-click quick chips (100 KB to 2 MB).',
-      uses: 'Hit strict government/university upload limits (e.g. under 250 KB or 1 MB), speed up email attachments, and shrink heavy scans without blurry text.'
+      working: 'Vector-preserving compressor re-encodes embedded raster images at controlled quality/DPI while keeping all text, links, fonts, and fillable form fields intact. Supports Batch mode (compress multiple PDFs at once into a ZIP) plus Smart, Balanced, Lossless, Extreme, and Target KB with 1-click quick chips.',
+      uses: 'Hit strict government/university upload limits (e.g. under 250 KB or 1 MB), shrink batches of scanned forms, and keep fillable fields editable.'
+    },
+    'protect-pdf': {
+      name: 'Unlock & Protect PDF',
+      working: 'Automatically detects whether an uploaded PDF is unlocked, password-locked, or editing-restricted (such as bank statements). Unlock removes passwords or restrictions locally; Protect adds an open password, optional owner password, and print/copy/edit permissions entirely in your browser.',
+      uses: 'Remove editing restrictions from bank statements so they can be merged or printed, or add a password before emailing confidential contracts and tax returns.'
     },
     'flatten-pdf': {
       name: 'Repair & Flatten',
@@ -36,9 +41,14 @@ module.exports = {
       uses: 'Fix PDFs that fail to open in viewers, lock filled forms before submission, and produce clean black-and-white print-ready handouts.'
     },
     'edit-pdf': {
-      name: 'Edit PDF (Canva-Style Studio)',
-      working: 'Click "+ Text" (or press T) to add a text box and type right on the PDF; click/double-click anytime to re-edit. Move with Figma/Canva layer-to-layer & center smart snapping, scale from 4 corners, wrap width from side handles, and spin via the circular rotate handle. Format Font, Size, B/I/U, Align, Color, Opacity, and Text BG Whiteout Fill; flip images horizontally; copy/paste layers across pages (Ctrl+C/V) and nudge with Arrow keys.',
-      uses: 'Cover and replace old PDF text with whiteout BG fill, fill non-interactive forms, add rotated callouts and arrows, redact sensitive info, and place logos precisely.'
+      name: 'Edit PDF',
+      working: 'Click "+ Text" (or press T) to add a text box (including Nepali Devanagari text) and type right on the PDF. Move with smart snapping, scale from 4 corners, rotate, draw, highlight, add shapes/images, and permanently redact sensitive areas (redacted pages are rasterized on export so hidden text cannot be copied).',
+      uses: 'Cover and replace old PDF text, permanently redact sensitive account numbers, add callouts and arrows, and place logos precisely.'
+    },
+    'fill-pdf': {
+      name: 'Fill PDF Forms',
+      working: 'Detects all interactive AcroForm fields (text boxes, multiline areas, checkboxes, radio buttons, dropdowns, and option lists) alongside a live page preview. Filter fields quickly, fill them in, and save as an editable filled PDF or flatten to lock the entries permanently.',
+      uses: 'Fill government, visa, banking, and university PDF application forms directly in your browser without printing or uploading personal information.'
     },
     'sign-pdf': {
       name: 'Sign PDF',

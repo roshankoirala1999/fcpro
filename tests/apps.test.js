@@ -172,11 +172,15 @@ test('Image to Text puts vowel signs in the right order and marks guesses', asyn
   await page.close();
 });
 
-test('pages open without internet after the first visit', async () => {
+test('gradual offline caching and Settings Save All work without internet', async () => {
   const own = await openSite({ offline: true });
   try {
     const { page } = await own.open('/');
     await page.evaluate(() => new Promise(done => { const look = () => (navigator.serviceWorker.controller ? done() : setTimeout(look, 100)); look(); }));
+    // Trigger "Make everything available offline" via Settings
+    await page.click('#settings-btn');
+    await page.click('#settings-offline-btn');
+    await page.waitForFunction(() => document.getElementById('settings-offline-pill')?.textContent?.trim() === 'Saved', { timeout: 25000 });
     own.stopServer();
     for (const id of ['date-converter', 'nepal-calculator', 'nepali-unicode']) {
       await page.goto(`${own.base}/${id}/`, { waitUntil: 'load' });

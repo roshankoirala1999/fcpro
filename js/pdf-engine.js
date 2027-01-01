@@ -39,13 +39,80 @@
     return ((Math.round(deg) % 360) + 360) % 360;
   }
 
-  async function loadPdfJsDoc(fileOrBytes) {
+  function makeLockedError() {
+    const err = new Error('This PDF is locked with a password. Unlock it first in Unlock & Protect PDF.');
+    err.code = 'PDF_LOCKED';
+    return err;
+  }
+
+  async function toUint8(fileOrBytes) {
+    if (fileOrBytes instanceof Uint8Array) return fileOrBytes.slice(0);
+    if (fileOrBytes instanceof ArrayBuffer) return new Uint8Array(fileOrBytes.slice(0));
+    return new Uint8Array(await fileOrBytes.arrayBuffer());
+  }
+
+  async function loadPdfJsDoc(fileOrBytes, { password } = {}) {
     const pdfjsLib = getPdfJs();
-    let data;
-    if (fileOrBytes instanceof ArrayBuffer) data = new Uint8Array(fileOrBytes.slice(0));
-    else if (fileOrBytes instanceof Uint8Array) data = fileOrBytes.slice(0);
-    else data = new Uint8Array(await fileOrBytes.arrayBuffer());
-    return pdfjsLib.getDocument({ data }).promise;
+    const data = await toUint8(fileOrBytes);
+    const params = { data, isEvalSupported: false };
+    if (password !== undefined) params.password = password;
+    try {
+      return await pdfjsLib.getDocument(params).promise;
+    } catch (err) {
+      if (err && (err.name === 'PasswordException' || /password/i.test(String(err.message || '')))) {
+        throw makeLockedError();
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * Loads a PDF with pdf-lib safely:
+   * - Never blindly ignores encryption (which produced blank pages on restricted PDFs).
+   * - Automatically decrypts owner-only restricted PDFs (like bank statements) using empty user password.
+   * - Throws a clear PDF_LOCKED error when a user password is required.
+   */
+  async function loadPdfLibDoc(fileOrBytes, { password, updateMetadata } = {}) {
+    const { PDFDocument } = getPdfLib();
+    const bytes = await toUint8(fileOrBytes);
+    const opts = {};
+    if (updateMetadata !== undefined) opts.updateMetadata = updateMetadata;
+    if (password !== undefined) {
+      try {
+        return await PDFDocument.load(bytes, { ...opts, password });
+      } catch (err) {
+        if (/password|encrypted/i.test(String(err?.message || ''))) throw makeLockedError();
+        throw err;
+      }
+    }
+    try {
+      return await PDFDocument.load(bytes, opts);
+    } catch (err) {
+      if (!/encrypted|password/i.test(String(err?.message || ''))) throw err;
+      // Owner-only restriction (empty user password): decrypt losslessly via @cantoo/pdf-lib
+      try {
+        return await PDFDocument.load(bytes, { ...opts, password: '' });
+      } catch (_) {
+        throw makeLockedError();
+      }
+    }
+  }
+
+  async function inspectPdfProtection(fileOrBytes) {
+    const { PDFDocument } = getPdfLib();
+    const bytes = await toUint8(fileOrBytes);
+    try {
+      const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+      return { encrypted: false, needsPassword: false, ownerOnly: false, pageCount: doc.getPageCount() };
+    } catch (err) {
+      if (!/encrypted|password/i.test(String(err?.message || ''))) throw err;
+      try {
+        const doc = await PDFDocument.load(bytes, { password: '', updateMetadata: false });
+        return { encrypted: true, needsPassword: false, ownerOnly: true, pageCount: doc.getPageCount() };
+      } catch (_) {
+        return { encrypted: true, needsPassword: true, ownerOnly: false, pageCount: 0 };
+      }
+    }
   }
 
   async function getPdfPageCount(file) {
@@ -53,6 +120,80 @@
     const numPages = doc.numPages;
     await doc.destroy?.();
     return numPages;
+  }
+
+  function hasNonWinAnsi(str) {
+    if (FCPro.utils?.hasNonWinAnsi) return FCPro.utils.hasNonWinAnsi(str);
+    const s = String(str || '');
+    for (let i = 0; i < s.length; i++) {
+      if (s.charCodeAt(i) > 255) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Renders a line of Unicode/Devanagari/Nepali text to a crisp 3x PNG with proper HarfBuzz shaping.
+   */
+  async function renderUnicodeLinePng(text, { fontSize = 11, bold = false, italic = false, colorHex = '#0f172a', fontFamily = 'Helvetica' } = {}) {
+    const scale = 3;
+    const fam = /times|serif|georgia/i.test(fontFamily)
+      ? "'Noto Sans Devanagari', Georgia, serif"
+      : /courier|mono/i.test(fontFamily)
+        ? "'Noto Sans Devanagari', 'JetBrains Mono', monospace"
+        : "'Noto Sans Devanagari', Inter, Arial, sans-serif";
+    const fontStr = `${italic ? 'italic ' : ''}${bold ? '700 ' : '400 '}${fontSize * scale}px ${fam}`;
+    const c = document.createElement('canvas');
+    const ctx = c.getContext('2d');
+    ctx.font = fontStr;
+    const measured = Math.ceil(ctx.measureText(text).width);
+    const w = Math.max(4, measured + Math.ceil(fontSize * 0.4 * scale));
+    const h = Math.max(4, Math.ceil(fontSize * 1.5 * scale));
+    c.width = w;
+    c.height = h;
+    const ctx2 = c.getContext('2d');
+    ctx2.font = fontStr;
+    ctx2.fillStyle = colorHex || '#0f172a';
+    ctx2.textBaseline = 'top';
+    ctx2.fillText(text, Math.round(fontSize * 0.1 * scale), Math.round(fontSize * 0.2 * scale));
+    const blob = await new Promise((resolve, reject) => c.toBlob(b => b ? resolve(b) : reject(new Error('Unicode render failed')), 'image/png'));
+    return { bytes: new Uint8Array(await blob.arrayBuffer()), wPt: w / scale, hPt: h / scale };
+  }
+
+  function measureUnicodeTextPt(text, { fontSize = 11, bold = false, italic = false, fontFamily = 'Helvetica' } = {}) {
+    const fam = /times|serif|georgia/i.test(fontFamily)
+      ? "'Noto Sans Devanagari', Georgia, serif"
+      : /courier|mono/i.test(fontFamily)
+        ? "'Noto Sans Devanagari', 'JetBrains Mono', monospace"
+        : "'Noto Sans Devanagari', Inter, Arial, sans-serif";
+    const c = measureUnicodeTextPt._c || (measureUnicodeTextPt._c = document.createElement('canvas'));
+    const ctx = c.getContext('2d');
+    ctx.font = `${italic ? 'italic ' : ''}${bold ? '700 ' : '400 '}${fontSize}px ${fam}`;
+    return ctx.measureText(String(text || '')).width;
+  }
+
+  /**
+   * Maps a visual (viewer-upright, origin bottom-left) point (vx, vy) on a page with
+   * MediaBox (mx, my, rawW, rawH) and rotation (0, 90, 180, 270) into raw PDF coordinates.
+   */
+  function getVisualBox(page) {
+    const box = page.getMediaBox();
+    const rot = normalizeAngle(page.getRotation().angle || 0);
+    const swap = rot === 90 || rot === 270;
+    return {
+      mx: box.x, my: box.y,
+      rawW: box.width, rawH: box.height,
+      visW: swap ? box.height : box.width,
+      visH: swap ? box.width : box.height,
+      rot
+    };
+  }
+
+  function visualToRawPoint(vx, vy, vb) {
+    const { mx, my, rawW, rawH, rot } = vb;
+    if (rot === 90)  return { x: mx + (rawW - vy), y: my + vx };
+    if (rot === 180) return { x: mx + (rawW - vx), y: my + (rawH - vy) };
+    if (rot === 270) return { x: mx + vy,          y: my + (rawH - vx) };
+    return { x: mx + vx, y: my + vy };
   }
 
   /**
@@ -187,16 +328,32 @@
     return [pw, ph];
   }
 
-  function drawEmbeddedFit(page, embedded, pageW, pageH, marginPt = 0, isPdfPage = false) {
+  function drawEmbeddedFit(page, embedded, pageW, pageH, marginPt = 0, isPdfPage = false, clockwiseRotDeg = 0) {
+    const { degrees } = getPdfLib();
+    const rot = normalizeAngle(clockwiseRotDeg || 0);
+    const swap = rot === 90 || rot === 270;
+    const visW = swap ? embedded.height : embedded.width;
+    const visH = swap ? embedded.width : embedded.height;
     const availW = Math.max(10, pageW - marginPt * 2);
     const availH = Math.max(10, pageH - marginPt * 2);
-    const scale = Math.min(availW / embedded.width, availH / embedded.height);
+    const scale = Math.min(availW / visW, availH / visH);
     const drawW = embedded.width * scale;
     const drawH = embedded.height * scale;
-    const x = marginPt + (availW - drawW) / 2;
-    const y = marginPt + (availH - drawH) / 2;
-    if (isPdfPage) page.drawPage(embedded, { x, y, width: drawW, height: drawH });
-    else page.drawImage(embedded, { x, y, width: drawW, height: drawH });
+    const boxW = visW * scale;
+    const boxH = visH * scale;
+    const bx = marginPt + (availW - boxW) / 2;
+    const by = marginPt + (availH - boxH) / 2;
+
+    // PDF drawPage/drawImage rotate is counter-clockwise; clockwise rot corresponds to -rot CCW
+    let x = bx, y = by, ccw = 0;
+    if (rot === 90)       { x = bx;        y = by + boxH; ccw = -90; }
+    else if (rot === 180) { x = bx + boxW; y = by + boxH; ccw = 180; }
+    else if (rot === 270) { x = bx + boxW; y = by;        ccw = 90;  }
+
+    const opts = { x, y, width: drawW, height: drawH };
+    if (ccw !== 0) opts.rotate = degrees(ccw);
+    if (isPdfPage) page.drawPage(embedded, opts);
+    else page.drawImage(embedded, opts);
   }
 
   /* ========================================================================
@@ -301,6 +458,24 @@
    * Surgically recompress embedded PDF image XObjects while keeping 100% of
    * vector text, fonts, annotations, bookmarks, and alpha /SMasks intact.
    */
+  function docHasFormFields(doc) {
+    try {
+      const form = doc.getForm();
+      return form && form.getFields().length > 0;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function hasPdfFormFields(file) {
+    try {
+      const doc = await loadPdfLibDoc(file, { updateMetadata: false });
+      return docHasFormFields(doc);
+    } catch (_) {
+      return false;
+    }
+  }
+
   async function compressPdfSurgicalVector(file, {
     quality = 0.80,
     maxImageDim = 1800,
@@ -308,13 +483,19 @@
     stripMetadata = true
   } = {}, onProgress) {
     const { PDFDocument, PDFName, PDFRawStream, PDFNumber } = getPdfLib();
-    const srcBytes = new Uint8Array(await file.arrayBuffer());
-    const srcDoc = await PDFDocument.load(srcBytes, { ignoreEncryption: true });
+    const srcDoc = await loadPdfLibDoc(file);
+    const hasForms = docHasFormFields(srcDoc);
 
-    // Step 1: Copy live pages into clean document (garbage-collects dead objects & incremental history)
-    const outDoc = await PDFDocument.create();
-    const copied = await outDoc.copyPages(srcDoc, srcDoc.getPageIndices());
-    copied.forEach(p => outDoc.addPage(p));
+    // Preserve interactive AcroForm fields by optimizing in place when forms exist;
+    // otherwise copy live pages into a clean doc to garbage-collect dead objects.
+    let outDoc;
+    if (hasForms) {
+      outDoc = srcDoc;
+    } else {
+      outDoc = await PDFDocument.create();
+      const copied = await outDoc.copyPages(srcDoc, srcDoc.getPageIndices());
+      copied.forEach(p => outDoc.addPage(p));
+    }
 
     // Step 2: Find live embedded Image XObjects (skipping /SMask targets themselves so alpha masks remain lossless!)
     const smaskRefs = new Set();
@@ -441,23 +622,31 @@
       imagesOptimized,
       totalImages: imageObjects.length,
       bytesSavedOnImages,
-      vectorPreserved: true
+      vectorPreserved: true,
+      formsPreserved: hasForms
     };
   }
 
   async function compressPdfLossless(file, { stripMetadata = true } = {}) {
     const { PDFDocument } = getPdfLib();
-    const srcBytes = new Uint8Array(await file.arrayBuffer());
-    const srcDoc = await PDFDocument.load(srcBytes, { ignoreEncryption: true });
-    const outDoc = await PDFDocument.create();
-    const copied = await outDoc.copyPages(srcDoc, srcDoc.getPageIndices());
-    copied.forEach(p => outDoc.addPage(p));
+    const srcDoc = await loadPdfLibDoc(file);
+    const hasForms = docHasFormFields(srcDoc);
+    let outDoc;
+    if (hasForms) {
+      // Save in place with compressed object streams so fillable AcroForm fields stay intact
+      outDoc = srcDoc;
+    } else {
+      outDoc = await PDFDocument.create();
+      const copied = await outDoc.copyPages(srcDoc, srcDoc.getPageIndices());
+      copied.forEach(p => outDoc.addPage(p));
+    }
     if (stripMetadata) clearDocMetadata(outDoc);
     const bytes = await outDoc.save({ useObjectStreams: true, addDefaultPage: false });
     return {
       blob: new Blob([bytes], { type: 'application/pdf' }),
       imagesOptimized: 0,
-      vectorPreserved: true
+      vectorPreserved: true,
+      formsPreserved: hasForms
     };
   }
 
@@ -596,6 +785,17 @@
      MERGE, SPLIT, ORGANIZE, WATERMARK, PAGE NUMBERS, CROP, META, FLATTEN
      ======================================================================== */
 
+  function visualRectToRawBox(vx, vy, vw, vh, vb) {
+    const a = visualToRawPoint(vx, vy, vb);
+    const b = visualToRawPoint(vx + vw, vy + vh, vb);
+    return {
+      x: Math.min(a.x, b.x),
+      y: Math.min(a.y, b.y),
+      width: Math.abs(b.x - a.x),
+      height: Math.abs(b.y - a.y)
+    };
+  }
+
   async function mergeFilesToPdf(items, options = {}, onProgress) {
     const {
       pageSize = 'fit', orientation = 'auto', margin = 0, jpegQuality = 0.92,
@@ -604,11 +804,11 @@
     const { PDFDocument, degrees } = getPdfLib();
     const merged = await PDFDocument.create();
 
-    // Alternate & Mix mode (Sejda-inspired interleaving for duplex scans!)
+    // Alternate & Mix mode (interleaving for duplex scans)
     if (interleave && items.length >= 2 && items.every(it => it.type === 'pdf')) {
       const docs = [];
       for (let i = 0; i < items.length; i++) {
-        const d = await PDFDocument.load(new Uint8Array(await items[i].file.arrayBuffer()), { ignoreEncryption: true });
+        const d = await loadPdfLibDoc(items[i].file);
         let idxs = d.getPageIndices();
         if (reverseSecond && i % 2 === 1) idxs = [...idxs].reverse();
         docs.push({ doc: d, idxs, rot: items[i].rotation || 0 });
@@ -663,7 +863,7 @@
       await yieldToUI();
 
       if (item.type === 'pdf') {
-        const srcDoc = await PDFDocument.load(new Uint8Array(await item.file.arrayBuffer()), { ignoreEncryption: true });
+        const srcDoc = await loadPdfLibDoc(item.file);
         const pageIdxs = item.pageRange && item.pageRange.trim() && item.pageRange.trim().toLowerCase() !== 'all'
           ? parsePageRanges(item.pageRange, srcDoc.getPageCount())
           : srcDoc.getPageIndices();
@@ -677,10 +877,16 @@
         } else {
           const targetPages = pageIdxs.map(idx => srcDoc.getPage(idx));
           const embeddedPages = await merged.embedPages(targetPages);
-          for (const ep of embeddedPages) {
-            const [pw, ph] = resolveTargetPageSize(pageSize, orientation, ep.width, ep.height);
+          for (let j = 0; j < embeddedPages.length; j++) {
+            const ep = embeddedPages[j];
+            const srcRot = normalizeAngle(targetPages[j].getRotation().angle || 0);
+            const totalRot = normalizeAngle(srcRot + (item.rotation || 0));
+            const swap = totalRot === 90 || totalRot === 270;
+            const visW = swap ? ep.height : ep.width;
+            const visH = swap ? ep.width : ep.height;
+            const [pw, ph] = resolveTargetPageSize(pageSize, orientation, visW, visH);
             const page = merged.addPage([pw, ph]);
-            drawEmbeddedFit(page, ep, pw, ph, margin, true);
+            drawEmbeddedFit(page, ep, pw, ph, margin, true, totalRot);
           }
         }
       } else {
@@ -699,14 +905,14 @@
   async function splitPdf(file, options = {}, onProgress) {
     const { PDFDocument } = getPdfLib();
     const { mode = 'ranges', ranges = '1', everyN = 1, selectedIndices = [], halfDirection = 'vertical', pageOrder = null } = options;
-    const srcDoc = await PDFDocument.load(new Uint8Array(await file.arrayBuffer()), { ignoreEncryption: true });
+    const srcDoc = await loadPdfLibDoc(file);
     const totalPages = srcDoc.getPageCount();
     const ordered = Array.isArray(pageOrder) && pageOrder.length
       ? pageOrder.filter(i => i >= 0 && i < totalPages)
       : Array.from({ length: totalPages }, (_, i) => i);
     const isReordered = ordered.length !== totalPages || ordered.some((p, i) => p !== i);
 
-    // Sejda-inspired Split in Half (splits 2-page scanned spreads vertically or horizontally losslessly)
+    // Split in Half (rotation-aware: splits visually left/right or top/bottom even on rotated scans)
     if (mode === 'half') {
       const outDoc = await PDFDocument.create();
       for (let k = 0; k < ordered.length; k++) {
@@ -714,20 +920,21 @@
         if (onProgress) onProgress(k + 1, ordered.length, `Splitting spread ${k + 1}/${ordered.length}…`);
         if (k % 4 === 0) await yieldToUI();
         const [p1, p2] = await outDoc.copyPages(srcDoc, [i, i]);
-        const b = p1.getMediaBox();
+        const vb = getVisualBox(p1);
+        let box1, box2;
         if (halfDirection === 'horizontal') {
-          const halfH = b.height / 2;
-          p1.setCropBox(b.x, b.y + halfH, b.width, halfH);
-          p1.setMediaBox(b.x, b.y + halfH, b.width, halfH);
-          p2.setCropBox(b.x, b.y, b.width, halfH);
-          p2.setMediaBox(b.x, b.y, b.width, halfH);
+          const halfH = vb.visH / 2;
+          box1 = visualRectToRawBox(0, halfH, vb.visW, halfH, vb);
+          box2 = visualRectToRawBox(0, 0, vb.visW, halfH, vb);
         } else {
-          const halfW = b.width / 2;
-          p1.setCropBox(b.x, b.y, halfW, b.height);
-          p1.setMediaBox(b.x, b.y, halfW, b.height);
-          p2.setCropBox(b.x + halfW, b.y, halfW, b.height);
-          p2.setMediaBox(b.x + halfW, b.y, halfW, b.height);
+          const halfW = vb.visW / 2;
+          box1 = visualRectToRawBox(0, 0, halfW, vb.visH, vb);
+          box2 = visualRectToRawBox(halfW, 0, halfW, vb.visH, vb);
         }
+        p1.setCropBox(box1.x, box1.y, box1.width, box1.height);
+        p1.setMediaBox(box1.x, box1.y, box1.width, box1.height);
+        p2.setCropBox(box2.x, box2.y, box2.width, box2.height);
+        p2.setMediaBox(box2.x, box2.y, box2.width, box2.height);
         outDoc.addPage(p1);
         outDoc.addPage(p2);
       }
@@ -786,7 +993,7 @@
   async function rebuildPdfFromPlan(file, plan, onProgress) {
     const { PDFDocument, degrees } = getPdfLib();
     if (!plan || !plan.length) throw new Error('Add at least one page.');
-    const srcDoc = await PDFDocument.load(new Uint8Array(await file.arrayBuffer()), { ignoreEncryption: true });
+    const srcDoc = await loadPdfLibDoc(file);
     const outDoc = await PDFDocument.create();
     const firstSize = srcDoc.getPageCount() > 0 ? srcDoc.getPage(0).getSize() : { width: 595.28, height: 841.89 };
 
@@ -822,12 +1029,12 @@
   }
 
   async function addWatermark(file, options = {}, onProgress) {
-    const { PDFDocument, StandardFonts, rgb, degrees } = getPdfLib();
+    const { StandardFonts, rgb, degrees } = getPdfLib();
     const layers = Array.isArray(options.layers) ? options.layers : [options];
     const activeLayers = layers.filter(l => l && l.visible !== false);
     if (!activeLayers.length) throw new Error('Add at least one visible watermark layer.');
 
-    const pdfDoc = await PDFDocument.load(new Uint8Array(await file.arrayBuffer()), { ignoreEncryption: true });
+    const pdfDoc = await loadPdfLibDoc(file);
     const pages = pdfDoc.getPages();
 
     const fontCache = {};
@@ -842,11 +1049,13 @@
       return fontCache[key];
     };
 
-    // Pre-embed images & resolve page targets for every active layer
+    // Pre-embed images (including crisp Unicode PNGs for Nepali text watermarks!)
     const prepared = [];
     for (const layer of activeLayers) {
       const targets = new Set(parsePageRanges(layer.pageRange || 'all', pages.length));
       let embeddedImg = null;
+      let unicodeTextImg = null;
+      let unicodeW = 0, unicodeH = 0;
       if (layer.kind === 'image') {
         if (layer.imageFile) {
           embeddedImg = await embedImageBlobInPdf(pdfDoc, layer.imageFile, { preserveTransparency: true });
@@ -854,76 +1063,103 @@
           const blob = await (await fetch(layer.imageDataUrl)).blob();
           embeddedImg = await embedImageBlobInPdf(pdfDoc, blob, { preserveTransparency: true });
         }
+      } else if (layer.text && hasNonWinAnsi(layer.text)) {
+        const png = await renderUnicodeLinePng(layer.text, {
+          fontSize: layer.fontSize || 48,
+          bold: layer.bold !== false,
+          colorHex: layer.color || '#ef4444',
+          fontFamily: layer.fontFamily || 'Helvetica'
+        });
+        unicodeTextImg = await pdfDoc.embedPng(png.bytes);
+        unicodeW = png.wPt;
+        unicodeH = png.hPt;
       }
       const font = layer.kind === 'text' ? await getFont(layer.fontFamily || 'Helvetica', layer.bold !== false) : null;
-      prepared.push({ layer, targets, embeddedImg, font });
+      prepared.push({ layer, targets, embeddedImg, unicodeTextImg, unicodeW, unicodeH, font });
     }
+
+    const drawVisualImage = (page, vb, img, vx, vy, iw, ih, opacity, userRot) => {
+      const rawPt = visualToRawPoint(vx, vy, vb);
+      const rawRot = vb.rot + userRot;
+      page.drawImage(img, { x: rawPt.x, y: rawPt.y, width: iw, height: ih, opacity, rotate: degrees(rawRot) });
+    };
+
+    const drawVisualText = (page, vb, txt, vx, vy, size, font, color, opacity, userRot) => {
+      const rawPt = visualToRawPoint(vx, vy, vb);
+      const rawRot = vb.rot + userRot;
+      page.drawText(txt, { x: rawPt.x, y: rawPt.y, size, font, color, opacity, rotate: degrees(rawRot) });
+    };
 
     for (let i = 0; i < pages.length; i++) {
       if (onProgress) onProgress(i + 1, pages.length, `Page ${i + 1}/${pages.length}…`);
       if (i % 5 === 0) await yieldToUI();
       const page = pages[i];
-      const { width, height } = page.getSize();
+      const vb = getVisualBox(page);
+      const width = vb.visW, height = vb.visH;
 
-      for (const { layer, targets, embeddedImg, font } of prepared) {
+      for (const { layer, targets, embeddedImg, unicodeTextImg, unicodeW, unicodeH, font } of prepared) {
         if (!targets.has(i)) continue;
         const opacity = layer.opacity ?? 0.25;
         const rotation = layer.rotation ?? -45;
         const layout = layer.layout || 'center';
 
-        if (layer.kind === 'image' && embeddedImg) {
-          const iw = width * Math.max(0.05, Math.min(1, layer.imageScale ?? 0.35));
-          const ih = iw * (embeddedImg.height / embeddedImg.width);
+        if ((layer.kind === 'image' && embeddedImg) || unicodeTextImg) {
+          const img = unicodeTextImg || embeddedImg;
+          const iw = unicodeTextImg ? unicodeW : width * Math.max(0.05, Math.min(1, layer.imageScale ?? 0.35));
+          const ih = unicodeTextImg ? unicodeH : iw * (embeddedImg.height / embeddedImg.width);
           if (layout === 'tile') {
-            for (let x = 20; x < width; x += iw * 1.45) {
-              for (let y = 20; y < height; y += ih * 1.55) {
-                page.drawImage(embeddedImg, { x, y, width: iw, height: ih, opacity, rotate: degrees(rotation) });
+            const stepX = Math.max(140, iw * 1.45);
+            const stepY = Math.max(110, ih * 1.55);
+            for (let x = 20; x < width; x += stepX) {
+              for (let y = 20; y < height; y += stepY) {
+                drawVisualImage(page, vb, img, x, y, iw, ih, opacity, rotation);
               }
             }
           } else if (layout === 'custom') {
             const cx = (layer.posX ?? 0.5) * width;
             const cy = height - (layer.posY ?? 0.5) * height;
             const rad = (rotation * Math.PI) / 180;
-            const x = cx - (iw / 2) * Math.cos(rad) + (ih / 2) * Math.sin(rad);
-            const y = cy - (iw / 2) * Math.sin(rad) - (ih / 2) * Math.cos(rad);
-            page.drawImage(embeddedImg, { x, y, width: iw, height: ih, opacity, rotate: degrees(rotation) });
+            const vx = cx - (iw / 2) * Math.cos(rad) + (ih / 2) * Math.sin(rad);
+            const vy = cy - (iw / 2) * Math.sin(rad) - (ih / 2) * Math.cos(rad);
+            drawVisualImage(page, vb, img, vx, vy, iw, ih, opacity, rotation);
           } else if (layout === 'center') {
             const rad = (rotation * Math.PI) / 180;
-            const x = width / 2 - (iw / 2) * Math.cos(rad) + (ih / 2) * Math.sin(rad);
-            const y = height / 2 - (iw / 2) * Math.sin(rad) - (ih / 2) * Math.cos(rad);
-            page.drawImage(embeddedImg, { x, y, width: iw, height: ih, opacity, rotate: degrees(rotation) });
+            const vx = width / 2 - (iw / 2) * Math.cos(rad) + (ih / 2) * Math.sin(rad);
+            const vy = height / 2 - (iw / 2) * Math.sin(rad) - (ih / 2) * Math.cos(rad);
+            drawVisualImage(page, vb, img, vx, vy, iw, ih, opacity, rotation);
           } else {
             const pos = computeAnchor(layout, width, height, iw, ih, 32);
-            page.drawImage(embeddedImg, { x: pos.x, y: pos.y, width: iw, height: ih, opacity, rotate: degrees(rotation) });
+            drawVisualImage(page, vb, img, pos.x, pos.y, iw, ih, opacity, unicodeTextImg ? 0 : rotation);
           }
         } else if (layer.kind !== 'image') {
           const txt = sanitizeWinAnsi(layer.text || '');
           if (!txt) continue;
           const fontSize = layer.fontSize || 48;
           const c = hexToRgb01(layer.color || '#ef4444');
+          const col = rgb(c.r, c.g, c.b);
           const tw = font.widthOfTextAtSize(txt, fontSize);
           const th = font.heightAtSize(fontSize);
           if (layout === 'tile') {
             for (let x = -40; x < width + 80; x += Math.max(160, tw + 80)) {
               for (let y = -40; y < height + 80; y += Math.max(120, th + 100)) {
-                page.drawText(txt, { x, y, size: fontSize, font, color: rgb(c.r, c.g, c.b), opacity, rotate: degrees(rotation) });
+                drawVisualText(page, vb, txt, x, y, fontSize, font, col, opacity, rotation);
               }
             }
           } else if (layout === 'custom') {
             const cx = (layer.posX ?? 0.5) * width;
             const cy = height - (layer.posY ?? 0.5) * height;
             const rad = (rotation * Math.PI) / 180;
-            const x = cx - (tw / 2) * Math.cos(rad) + (th / 2) * Math.sin(rad);
-            const y = cy - (tw / 2) * Math.sin(rad) - (th / 2) * Math.cos(rad);
-            page.drawText(txt, { x, y, size: fontSize, font, color: rgb(c.r, c.g, c.b), opacity, rotate: degrees(rotation) });
+            const vx = cx - (tw / 2) * Math.cos(rad) + (th / 2) * Math.sin(rad);
+            const vy = cy - (tw / 2) * Math.sin(rad) - (th / 2) * Math.cos(rad);
+            drawVisualText(page, vb, txt, vx, vy, fontSize, font, col, opacity, rotation);
           } else if (layout === 'center') {
             const rad = (rotation * Math.PI) / 180;
-            const x = width / 2 - (tw / 2) * Math.cos(rad) + (th / 2) * Math.sin(rad);
-            const y = height / 2 - (tw / 2) * Math.sin(rad) - (th / 2) * Math.cos(rad);
-            page.drawText(txt, { x, y, size: fontSize, font, color: rgb(c.r, c.g, c.b), opacity, rotate: degrees(rotation) });
+            const vx = width / 2 - (tw / 2) * Math.cos(rad) + (th / 2) * Math.sin(rad);
+            const vy = height / 2 - (tw / 2) * Math.sin(rad) - (th / 2) * Math.cos(rad);
+            drawVisualText(page, vb, txt, vx, vy, fontSize, font, col, opacity, rotation);
           } else {
             const pos = computeAnchor(layout, width, height, tw, th, 36);
-            page.drawText(txt, { x: pos.x, y: pos.y, size: fontSize, font, color: rgb(c.r, c.g, c.b), opacity });
+            drawVisualText(page, vb, txt, pos.x, pos.y, fontSize, font, col, opacity, 0);
           }
         }
       }
@@ -932,13 +1168,13 @@
   }
 
   async function addPageNumbers(file, options = {}, onProgress) {
-    const { PDFDocument, StandardFonts, rgb } = getPdfLib();
+    const { StandardFonts, rgb, degrees } = getPdfLib();
     const {
       position = 'bottom-center', format = 'page-of', startNumber = 1,
       startFromPage = 1, skipFirst = false, fontSize = 11, margin = 28, color = '#000000',
       prefix = '', facingPages = false, customTemplate = ''
     } = options;
-    const pdfDoc = await PDFDocument.load(new Uint8Array(await file.arrayBuffer()), { ignoreEncryption: true });
+    const pdfDoc = await loadPdfLibDoc(file);
     const pages = pdfDoc.getPages();
     const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
     const c = hexToRgb01(color || '#000000');
@@ -961,25 +1197,40 @@
       if (pdfPageNo < firstPage) continue;
       if (onProgress) onProgress(pdfPageNo, pages.length, `Page ${pdfPageNo}/${pages.length}…`);
       const num = (pdfPageNo - firstPage) + counterStart;
-      let text = String(num);
+      let rawText = String(num);
       if (customTemplate && customTemplate.trim()) {
-        text = sanitizeWinAnsi(customTemplate.replace(/\{n\}/g, String(num)).replace(/\{total\}/g, String(totalDisplay)).replace(/\{bates\}/g, String(num).padStart(4, '0')));
+        rawText = customTemplate.replace(/\{n\}/g, String(num)).replace(/\{total\}/g, String(totalDisplay)).replace(/\{bates\}/g, String(num).padStart(4, '0'));
       } else if (format === 'bates') {
-        text = String(num).padStart(4, '0');
+        rawText = String(num).padStart(4, '0');
       } else if (format === 'slash') {
-        text = `${num} / ${totalDisplay}`;
+        rawText = `${num} / ${totalDisplay}`;
       } else if (format === 'page') {
-        text = `Page ${num}`;
+        rawText = `Page ${num}`;
       } else if (format === 'page-of') {
-        text = `Page ${num} of ${totalDisplay}`;
+        rawText = `Page ${num} of ${totalDisplay}`;
       }
-      if (prefix) text = `${sanitizeWinAnsi(prefix)}${text}`;
+      if (prefix) rawText = `${prefix}${rawText}`;
 
       const page = pages[i];
-      const { width, height } = page.getSize();
+      const vb = getVisualBox(page);
       const effectivePos = (facingPages && pdfPageNo % 2 === 0) ? mirrorPosition(position) : position;
-      const pos = computeAnchor(effectivePos, width, height, font.widthOfTextAtSize(text, fontSize), font.heightAtSize(fontSize), margin);
-      page.drawText(text, { x: pos.x, y: pos.y, size: fontSize, font, color: rgb(c.r, c.g, c.b) });
+
+      if (hasNonWinAnsi(rawText)) {
+        const png = await renderUnicodeLinePng(rawText, { fontSize, colorHex: color || '#000000' });
+        const emb = await pdfDoc.embedPng(png.bytes);
+        const pos = computeAnchor(effectivePos, vb.visW, vb.visH, png.wPt, png.hPt, margin);
+        const rawPt = visualToRawPoint(pos.x, pos.y, vb);
+        page.drawImage(emb, { x: rawPt.x, y: rawPt.y, width: png.wPt, height: png.hPt, rotate: degrees(vb.rot) });
+      } else {
+        const text = sanitizeWinAnsi(rawText);
+        const tw = font.widthOfTextAtSize(text, fontSize);
+        const th = font.heightAtSize(fontSize);
+        const pos = computeAnchor(effectivePos, vb.visW, vb.visH, tw, th, margin);
+        const rawPt = visualToRawPoint(pos.x, pos.y, vb);
+        const opts = { x: rawPt.x, y: rawPt.y, size: fontSize, font, color: rgb(c.r, c.g, c.b) };
+        if (vb.rot) opts.rotate = degrees(vb.rot);
+        page.drawText(text, opts);
+      }
     }
     return new Blob([await pdfDoc.save({ useObjectStreams: true })], { type: 'application/pdf' });
   }
@@ -987,7 +1238,7 @@
   async function cropAndResizePdf(file, options = {}, onProgress) {
     const { PDFDocument } = getPdfLib();
     const { action = 'resize', pageSize = 'a4', orientation = 'auto', cropTop = 0, cropRight = 0, cropBottom = 0, cropLeft = 0, pageRange = 'all' } = options;
-    const srcDoc = await PDFDocument.load(new Uint8Array(await file.arrayBuffer()), { ignoreEncryption: true });
+    const srcDoc = await loadPdfLibDoc(file);
     const srcPages = srcDoc.getPages();
     const targets = new Set(parsePageRanges(pageRange, srcPages.length));
 
@@ -996,11 +1247,12 @@
         if (!targets.has(i)) continue;
         if (onProgress) onProgress(i + 1, srcPages.length, `Page ${i + 1}/${srcPages.length}…`);
         const p = srcPages[i];
-        const box = p.getMediaBox();
-        const newW = Math.max(36, box.width - cropLeft - cropRight);
-        const newH = Math.max(36, box.height - cropBottom - cropTop);
-        p.setCropBox(box.x + cropLeft, box.y + cropBottom, newW, newH);
-        p.setMediaBox(box.x + cropLeft, box.y + cropBottom, newW, newH);
+        const vb = getVisualBox(p);
+        const newVisW = Math.max(36, vb.visW - cropLeft - cropRight);
+        const newVisH = Math.max(36, vb.visH - cropBottom - cropTop);
+        const raw = visualRectToRawBox(cropLeft, cropBottom, newVisW, newVisH, vb);
+        p.setCropBox(raw.x, raw.y, raw.width, raw.height);
+        p.setMediaBox(raw.x, raw.y, raw.width, raw.height);
       }
       return new Blob([await srcDoc.save({ useObjectStreams: true })], { type: 'application/pdf' });
     }
@@ -1010,21 +1262,25 @@
     for (let i = 0; i < embeddedPages.length; i++) {
       if (onProgress) onProgress(i + 1, embeddedPages.length, `Page ${i + 1}/${embeddedPages.length}…`);
       const ep = embeddedPages[i];
-      const [pw, ph] = targets.has(i) ? resolveTargetPageSize(pageSize, orientation, ep.width, ep.height) : [ep.width, ep.height];
+      const srcRot = normalizeAngle(srcPages[i].getRotation().angle || 0);
+      const swap = srcRot === 90 || srcRot === 270;
+      const visW = swap ? ep.height : ep.width;
+      const visH = swap ? ep.width : ep.height;
+      const [pw, ph] = targets.has(i) ? resolveTargetPageSize(pageSize, orientation, visW, visH) : [visW, visH];
       const page = outDoc.addPage([pw, ph]);
-      drawEmbeddedFit(page, ep, pw, ph, 0, true);
+      drawEmbeddedFit(page, ep, pw, ph, 0, true, srcRot);
     }
     return new Blob([await outDoc.save({ useObjectStreams: true })], { type: 'application/pdf' });
   }
 
   async function readMetadata(file) {
-    const { PDFDocument } = getPdfLib();
-    const doc = await PDFDocument.load(new Uint8Array(await file.arrayBuffer()), { ignoreEncryption: true, updateMetadata: false });
-    const firstSize = doc.getPageCount() > 0 ? doc.getPage(0).getSize() : { width: 0, height: 0 };
+    const doc = await loadPdfLibDoc(file, { updateMetadata: false });
+    const firstPage = doc.getPageCount() > 0 ? doc.getPage(0) : null;
+    const vb = firstPage ? getVisualBox(firstPage) : { visW: 0, visH: 0 };
     return {
       pageCount: doc.getPageCount(),
-      pageWidthPt: Math.round(firstSize.width),
-      pageHeightPt: Math.round(firstSize.height),
+      pageWidthPt: Math.round(vb.visW),
+      pageHeightPt: Math.round(vb.visH),
       title: doc.getTitle() || '',
       author: doc.getAuthor() || '',
       subject: doc.getSubject() || '',
@@ -1037,11 +1293,29 @@
   function clearDocMetadata(doc) {
     doc.setTitle(''); doc.setAuthor(''); doc.setSubject('');
     doc.setKeywords([]); doc.setCreator(''); doc.setProducer('');
+    try {
+      const { PDFName } = getPdfLib();
+      // Remove XMP metadata stream from catalog so private author/creator info does not leak
+      const metaRef = doc.catalog.get(PDFName.of('Metadata'));
+      if (metaRef) {
+        doc.catalog.delete(PDFName.of('Metadata'));
+        if (typeof doc.context.delete === 'function') {
+          try { doc.context.delete(metaRef); } catch (_) {}
+        }
+      }
+      // Also strip any residual entries from the Info dictionary
+      const infoRef = doc.context.trailerInfo?.Info;
+      if (infoRef) {
+        const infoDict = doc.context.lookup(infoRef);
+        if (infoDict && typeof infoDict.keys === 'function') {
+          for (const k of [...infoDict.keys()]) infoDict.delete(k);
+        }
+      }
+    } catch (_) {}
   }
 
   async function updateMetadata(file, meta = {}, { stripAll = false } = {}) {
-    const { PDFDocument } = getPdfLib();
-    const doc = await PDFDocument.load(new Uint8Array(await file.arrayBuffer()), { ignoreEncryption: true, updateMetadata: false });
+    const doc = await loadPdfLibDoc(file, { updateMetadata: false });
     if (stripAll) {
       clearDocMetadata(doc);
     } else {
@@ -1055,13 +1329,106 @@
     return new Blob([await doc.save({ useObjectStreams: true })], { type: 'application/pdf' });
   }
 
+  async function unlockPdf(file, password = '') {
+    const { PDFDocument } = getPdfLib();
+    const srcDoc = await loadPdfLibDoc(file, { password });
+    const outDoc = await PDFDocument.create();
+    const copied = await outDoc.copyPages(srcDoc, srcDoc.getPageIndices());
+    copied.forEach(p => outDoc.addPage(p));
+    try {
+      if (srcDoc.getTitle()) outDoc.setTitle(srcDoc.getTitle());
+      if (srcDoc.getAuthor()) outDoc.setAuthor(srcDoc.getAuthor());
+      if (srcDoc.getSubject()) outDoc.setSubject(srcDoc.getSubject());
+    } catch (_) {}
+    const bytes = await outDoc.save({ useObjectStreams: true });
+    return { blob: new Blob([bytes], { type: 'application/pdf' }), pageCount: outDoc.getPageCount() };
+  }
+
+  async function protectPdf(file, { userPassword = '', ownerPassword = '', permissions = {} } = {}) {
+    const doc = await loadPdfLibDoc(file);
+    if (typeof doc.encrypt !== 'function') {
+      throw new Error('PDF encryption library is not loaded.');
+    }
+    if (!userPassword && !ownerPassword) {
+      throw new Error('Enter a password to protect this PDF.');
+    }
+    doc.encrypt({
+      userPassword: userPassword || '',
+      ownerPassword: ownerPassword || userPassword,
+      permissions: {
+        printing: permissions.printing === false ? undefined : 'highResolution',
+        modifying: !!permissions.modifying,
+        copying: permissions.copying !== false,
+        annotating: !!permissions.annotating,
+        fillingForms: permissions.fillingForms !== false,
+        contentAccessibility: true,
+        documentAssembly: false
+      }
+    });
+    const bytes = await doc.save({ useObjectStreams: false });
+    return { blob: new Blob([bytes], { type: 'application/pdf' }), pageCount: doc.getPageCount() };
+  }
+
+  async function readPdfFormFields(file) {
+    const doc = await loadPdfLibDoc(file, { updateMetadata: false });
+    const form = doc.getForm();
+    const fields = form.getFields();
+    const { PDFTextField, PDFCheckBox, PDFDropdown, PDFRadioGroup, PDFOptionList } = getPdfLib();
+    return fields.map(f => {
+      const name = f.getName();
+      if (f instanceof PDFTextField) {
+        return { name, type: 'text', value: f.getText() || '', multiline: f.isMultiline?.() || false, readOnly: f.isReadOnly?.() || false };
+      }
+      if (f instanceof PDFCheckBox) {
+        return { name, type: 'checkbox', value: !!f.isChecked(), readOnly: f.isReadOnly?.() || false };
+      }
+      if (f instanceof PDFDropdown) {
+        return { name, type: 'dropdown', value: (f.getSelected?.() || [])[0] || '', options: f.getOptions?.() || [], readOnly: f.isReadOnly?.() || false };
+      }
+      if (f instanceof PDFRadioGroup) {
+        return { name, type: 'radio', value: f.getSelected?.() || '', options: f.getOptions?.() || [], readOnly: f.isReadOnly?.() || false };
+      }
+      if (f instanceof PDFOptionList) {
+        return { name, type: 'dropdown', value: (f.getSelected?.() || [])[0] || '', options: f.getOptions?.() || [], readOnly: f.isReadOnly?.() || false };
+      }
+      return { name, type: 'other', value: '', readOnly: true };
+    });
+  }
+
+  async function fillPdfFormFields(file, values = {}, { flatten = false } = {}) {
+    const doc = await loadPdfLibDoc(file);
+    const form = doc.getForm();
+    const { PDFTextField, PDFCheckBox, PDFDropdown, PDFRadioGroup, PDFOptionList } = getPdfLib();
+    for (const f of form.getFields()) {
+      const name = f.getName();
+      if (!(name in values)) continue;
+      const val = values[name];
+      try {
+        if (f instanceof PDFTextField) {
+          f.setText(String(val ?? ''));
+        } else if (f instanceof PDFCheckBox) {
+          if (val) f.check(); else f.uncheck();
+        } else if (f instanceof PDFDropdown || f instanceof PDFOptionList) {
+          if (val) f.select(String(val)); else f.clear?.();
+        } else if (f instanceof PDFRadioGroup) {
+          if (val) f.select(String(val)); else f.clear?.();
+        }
+      } catch (_) {}
+    }
+    if (flatten) {
+      try { form.flatten(); } catch (_) {}
+    }
+    const bytes = await doc.save({ useObjectStreams: true });
+    return new Blob([bytes], { type: 'application/pdf' });
+  }
+
   async function repairOrFlattenPdf(file, options = {}, onProgress) {
     const { mode = 'repair', dpi = 160, quality = 0.88, grayscale = false } = options;
     if (mode === 'raster-flatten' || grayscale) {
       return (await compressPdfRaster(file, { dpi, quality, grayscale, stripMetadata: false }, onProgress)).blob;
     }
     const { PDFDocument } = getPdfLib();
-    const srcDoc = await PDFDocument.load(new Uint8Array(await file.arrayBuffer()), { ignoreEncryption: true });
+    const srcDoc = await loadPdfLibDoc(file);
     if (onProgress) onProgress(1, 2, 'Flattening forms & rebuilding xref…');
     try { srcDoc.getForm().flatten(); } catch (_) {}
     const outDoc = await PDFDocument.create();
@@ -2134,8 +2501,12 @@
     const fam = mono ? 'Courier' : (fontFamily || 'Helvetica');
     const regStd = fam === 'TimesRoman' ? StandardFonts.TimesRoman : fam === 'Courier' ? StandardFonts.Courier : StandardFonts.Helvetica;
     const boldStd = fam === 'TimesRoman' ? StandardFonts.TimesRomanBold : fam === 'Courier' ? StandardFonts.CourierBold : StandardFonts.HelveticaBold;
+    const italicStd = fam === 'TimesRoman' ? StandardFonts.TimesRomanItalic : fam === 'Courier' ? StandardFonts.CourierOblique : StandardFonts.HelveticaOblique;
+    const boldItalicStd = fam === 'TimesRoman' ? StandardFonts.TimesRomanBoldItalic : fam === 'Courier' ? StandardFonts.CourierBoldOblique : StandardFonts.HelveticaBoldOblique;
     const fontRegular = await pdfDoc.embedFont(regStd);
     const fontBold = await pdfDoc.embedFont(boldStd);
+    const fontItalic = await pdfDoc.embedFont(italicStd);
+    const fontBoldItalic = await pdfDoc.embedFont(boldItalicStd);
     const base = PAGE_SIZES[pageSize] || PAGE_SIZES.a4;
     const [pageW, pageH] = orientation === 'landscape'
       ? [Math.max(base[0], base[1]), Math.min(base[0], base[1])]
@@ -2145,43 +2516,69 @@
     let page = pdfDoc.addPage([pageW, pageH]);
     let y = pageH - margin;
 
-    const ensureSpace = (needed) => {
-      if (y - needed < margin) {
-        page = pdfDoc.addPage([pageW, pageH]);
-        y = pageH - margin;
-      }
+    const newPage = () => {
+      page = pdfDoc.addPage([pageW, pageH]);
+      y = pageH - margin;
     };
 
-    const wrapLine = (text, font, size) => {
-      const safe = sanitizeWinAnsi(text).replace(/\t/g, '    ');
-      if (!safe.trim()) return [''];
-      const words = safe.split(' ');
+    const ensureSpace = (needed) => {
+      if (y - needed < margin) {
+        newPage();
+        return true;
+      }
+      return false;
+    };
+
+    const measureStr = (str, font, size, bold = false, italic = false) => {
+      if (hasNonWinAnsi(str)) return measureUnicodeTextPt(str, { fontSize: size, bold, italic, fontFamily: fam });
+      return font.widthOfTextAtSize(sanitizeWinAnsi(str), size);
+    };
+
+    const wrapLineWidth = (rawText, font, size, widthLimit, bold = false, italic = false) => {
+      const str = String(rawText ?? '').replace(/\t/g, '    ');
+      if (!str.trim()) return [''];
+      const words = str.split(' ');
       const out = [];
       let cur = '';
       for (const word of words) {
         const test = cur ? `${cur} ${word}` : word;
-        if (font.widthOfTextAtSize(test, size) <= maxW) {
+        if (measureStr(test, font, size, bold, italic) <= widthLimit) {
           cur = test;
         } else {
           if (cur) out.push(cur);
-          if (font.widthOfTextAtSize(word, size) > maxW) {
+          if (measureStr(word, font, size, bold, italic) > widthLimit) {
             let chunk = '';
-            for (const ch of word) {
-              if (font.widthOfTextAtSize(chunk + ch, size) > maxW) { out.push(chunk); chunk = ch; }
-              else chunk += ch;
+            for (const ch of Array.from(word)) {
+              if (chunk && measureStr(chunk + ch, font, size, bold, italic) > widthLimit) {
+                out.push(chunk);
+                chunk = ch;
+              } else {
+                chunk += ch;
+              }
             }
             cur = chunk;
           } else cur = word;
         }
       }
       if (cur) out.push(cur);
-      return out;
+      return out.length ? out : [''];
+    };
+
+    const drawLineSmart = async (ln, x, yBaseline, size, font, colorRgb, colorHex, maxDrawW, bold = false, italic = false) => {
+      if (!ln) return;
+      if (hasNonWinAnsi(ln)) {
+        const png = await renderUnicodeLinePng(ln, { fontSize: size, bold, italic, colorHex, fontFamily: fam });
+        const emb = await pdfDoc.embedPng(png.bytes);
+        const sc = png.wPt > maxDrawW ? (maxDrawW / png.wPt) : 1;
+        page.drawImage(emb, { x, y: yBaseline - size * 0.22, width: png.wPt * sc, height: png.hPt * sc });
+      } else {
+        page.drawText(sanitizeWinAnsi(ln), { x, y: yBaseline, size, font, color: colorRgb });
+      }
     };
 
     for (const block of sections) {
       if (block.type === 'pagebreak') {
-        page = pdfDoc.addPage([pageW, pageH]);
-        y = pageH - margin;
+        newPage();
         continue;
       }
       if (block.type === 'table' && Array.isArray(block.rows) && block.rows.length) {
@@ -2189,21 +2586,53 @@
         const colCount = Math.max(...rows.map(r => r.length), 1);
         const colW = maxW / colCount;
         const cellSize = Math.max(6.5, Math.min(fontSize - 1, 9.5));
-        const rowH = cellSize + 8;
+        const cellLineH = cellSize * 1.32;
+        const cellPadX = 3;
+        const cellPadY = 3.5;
+        const hasHeader = block.hasHeader !== false;
 
-        for (let r = 0; r < rows.length; r++) {
-          ensureSpace(rowH + 2);
-          const isHeader = r === 0 && block.hasHeader !== false;
-          if (isHeader) page.drawRectangle({ x: margin, y: y - rowH, width: maxW, height: rowH, color: rgb(0.92, 0.94, 0.98) });
-          else if (r % 2 === 0) page.drawRectangle({ x: margin, y: y - rowH, width: maxW, height: rowH, color: rgb(0.97, 0.98, 0.99) });
+        const prepareRow = (rowArr, isHeader) => {
+          const fnt = isHeader ? fontBold : fontRegular;
+          const cellLines = [];
+          let maxLines = 1;
           for (let c = 0; c < colCount; c++) {
-            const fnt = isHeader ? fontBold : fontRegular;
-            let txt = sanitizeWinAnsi(rows[r][c] ?? '');
-            while (txt.length > 0 && fnt.widthOfTextAtSize(txt, cellSize) > colW - 6) txt = txt.slice(0, -1);
-            page.drawText(txt, { x: margin + c * colW + 3, y: y - rowH + 5, size: cellSize, font: fnt, color: rgb(0.08, 0.12, 0.2) });
-            page.drawRectangle({ x: margin + c * colW, y: y - rowH, width: colW, height: rowH, borderColor: rgb(0.82, 0.85, 0.9), borderWidth: 0.4 });
+            const rawCell = String(rowArr[c] ?? '').replace(/\r?\n/g, ' ');
+            const lines = wrapLineWidth(rawCell, fnt, cellSize, Math.max(12, colW - cellPadX * 2), isHeader, false);
+            cellLines.push(lines);
+            if (lines.length > maxLines) maxLines = lines.length;
+          }
+          return { cellLines, rowH: maxLines * cellLineH + cellPadY * 2, isHeader };
+        };
+
+        const headerPrep = hasHeader ? prepareRow(rows[0], true) : null;
+
+        const drawPreparedRow = async (prep, rowIndex) => {
+          const { cellLines, rowH, isHeader } = prep;
+          const fnt = isHeader ? fontBold : fontRegular;
+          const rowBot = y - rowH;
+          if (isHeader) page.drawRectangle({ x: margin, y: rowBot, width: maxW, height: rowH, color: rgb(0.92, 0.94, 0.98) });
+          else if (rowIndex % 2 === 0) page.drawRectangle({ x: margin, y: rowBot, width: maxW, height: rowH, color: rgb(0.97, 0.98, 0.99) });
+          for (let c = 0; c < colCount; c++) {
+            const cx = margin + c * colW;
+            const lines = cellLines[c];
+            for (let li = 0; li < lines.length; li++) {
+              const ly = y - cellPadY - (li + 0.85) * cellLineH;
+              await drawLineSmart(lines[li], cx + cellPadX, ly, cellSize, fnt, rgb(0.08, 0.12, 0.2), '#141f33', Math.max(10, colW - cellPadX * 2), isHeader, false);
+            }
+            page.drawRectangle({ x: cx, y: rowBot, width: colW, height: rowH, borderColor: rgb(0.82, 0.85, 0.9), borderWidth: 0.4 });
           }
           y -= rowH;
+        };
+
+        for (let r = 0; r < rows.length; r++) {
+          if (r > 0 && r % 60 === 0) await yieldToUI();
+          const isHeader = r === 0 && hasHeader;
+          const prep = isHeader ? headerPrep : prepareRow(rows[r], false);
+          const broke = ensureSpace(prep.rowH + 2);
+          if (broke && hasHeader && !isHeader && headerPrep) {
+            await drawPreparedRow(headerPrep, 0);
+          }
+          await drawPreparedRow(prep, r);
         }
         y -= 10;
         continue;
@@ -2211,14 +2640,18 @@
 
       const isHeading = block.type === 'h1' || block.type === 'h2' || block.type === 'h3';
       const size = block.type === 'h1' ? fontSize + 9 : block.type === 'h2' ? fontSize + 5 : block.type === 'h3' ? fontSize + 2 : fontSize;
-      const font = isHeading || block.bold ? fontBold : fontRegular;
+      const isBold = isHeading || !!block.bold;
+      const isItalic = !!block.italic;
+      const font = isBold && isItalic ? fontBoldItalic : isBold ? fontBold : isItalic ? fontItalic : fontRegular;
       const lineHeight = size * (block.lineHeight || 1.42);
       const color = isHeading ? rgb(0.06, 0.09, 0.16) : rgb(0.14, 0.18, 0.26);
+      const colorHex = isHeading ? '#0f172a' : '#242e42';
 
       if (isHeading) y -= 6;
-      for (const ln of wrapLine(block.text || '', font, size)) {
+      const indent = block.indent || 0;
+      for (const ln of wrapLineWidth(block.text || '', font, size, Math.max(40, maxW - indent), isBold, isItalic)) {
         ensureSpace(lineHeight);
-        if (ln) page.drawText(ln, { x: margin, y: y - size, size, font, color });
+        if (ln) await drawLineSmart(ln, margin + indent, y - size, size, font, color, colorHex, Math.max(40, maxW - indent), isBold, isItalic);
         y -= lineHeight;
       }
       if (isHeading) {
@@ -2233,8 +2666,332 @@
     return new Blob([await pdfDoc.save({ useObjectStreams: true })], { type: 'application/pdf' });
   }
 
+  /**
+   * Rich HTML -> PDF renderer shared by Word to PDF and HTML/Markdown conversions.
+   * Preserves headings, bold/italic/underline inline runs, numbered & bulleted lists,
+   * embedded images (data:image/*), wrapped tables with repeated headers, and Nepali/Unicode text.
+   */
+  async function renderRichHtmlToPdf(htmlString, options = {}) {
+    const { PDFDocument, StandardFonts, rgb } = getPdfLib();
+    const { pageSize = 'a4', orientation = 'portrait', fontSize = 10.5, margin = 46, fontFamily = 'Helvetica', title = '' } = options;
+
+    const cleanHtml = FCPro.utils?.sanitizeHtml ? FCPro.utils.sanitizeHtml(htmlString || '') : (htmlString || '');
+    const parsed = new DOMParser().parseFromString(cleanHtml, 'text/html');
+
+    const pdfDoc = await PDFDocument.create();
+    if (title) pdfDoc.setTitle(title);
+
+    const fam = /times|serif|georgia/i.test(fontFamily) ? 'TimesRoman' : /courier|mono/i.test(fontFamily) ? 'Courier' : 'Helvetica';
+    const fontCache = {};
+    const getFont = async (family, bold, italic) => {
+      const f = family || fam;
+      const key = `${f}-${bold ? 1 : 0}-${italic ? 1 : 0}`;
+      if (fontCache[key]) return fontCache[key];
+      let std = StandardFonts.Helvetica;
+      if (f === 'TimesRoman') {
+        std = bold && italic ? StandardFonts.TimesRomanBoldItalic : bold ? StandardFonts.TimesRomanBold : italic ? StandardFonts.TimesRomanItalic : StandardFonts.TimesRoman;
+      } else if (f === 'Courier') {
+        std = bold && italic ? StandardFonts.CourierBoldOblique : bold ? StandardFonts.CourierBold : italic ? StandardFonts.CourierOblique : StandardFonts.Courier;
+      } else {
+        std = bold && italic ? StandardFonts.HelveticaBoldOblique : bold ? StandardFonts.HelveticaBold : italic ? StandardFonts.HelveticaOblique : StandardFonts.Helvetica;
+      }
+      fontCache[key] = await pdfDoc.embedFont(std);
+      return fontCache[key];
+    };
+
+    const base = PAGE_SIZES[pageSize] || PAGE_SIZES.a4;
+    const [pageW, pageH] = orientation === 'landscape'
+      ? [Math.max(base[0], base[1]), Math.min(base[0], base[1])]
+      : [Math.min(base[0], base[1]), Math.max(base[0], base[1])];
+    const maxW = Math.max(80, pageW - margin * 2);
+
+    let page = pdfDoc.addPage([pageW, pageH]);
+    let y = pageH - margin;
+    const newPage = () => { page = pdfDoc.addPage([pageW, pageH]); y = pageH - margin; };
+    const ensureSpace = (needed) => { if (y - needed < margin) { newPage(); return true; } return false; };
+
+    const collectRuns = (node, style, out = []) => {
+      if (node.nodeType === 3) {
+        const txt = node.nodeValue.replace(/\u00a0/g, ' ');
+        if (txt) out.push({ text: txt, ...style });
+        return out;
+      }
+      if (node.nodeType !== 1) return out;
+      const tag = node.tagName.toLowerCase();
+      if (tag === 'br') { out.push({ br: true, ...style }); return out; }
+      if (tag === 'img') { out.push({ img: node }); return out; }
+      const next = { ...style };
+      if (tag === 'strong' || tag === 'b') next.bold = true;
+      if (tag === 'em' || tag === 'i') next.italic = true;
+      if (tag === 'u') next.underline = true;
+      if (tag === 'code') next.family = 'Courier';
+      if (tag === 'a') { next.color = '#2563eb'; next.underline = true; }
+      for (const ch of node.childNodes) collectRuns(ch, next, out);
+      return out;
+    };
+
+    const drawEmbeddedImg = async (imgEl) => {
+      const src = imgEl.getAttribute('src') || '';
+      if (!src || !/^data:image\/(png|jpeg|jpg|gif|webp|bmp);base64,/i.test(src)) return;
+      try {
+        const blob = await (await fetch(src)).blob();
+        const emb = await embedImageBlobInPdf(pdfDoc, blob, { preserveTransparency: true });
+        const maxH = (pageH - margin * 2) * 0.65;
+        const sc = Math.min(maxW / emb.width, maxH / emb.height, 1);
+        const dw = emb.width * sc, dh = emb.height * sc;
+        ensureSpace(dh + 8);
+        page.drawImage(emb, { x: margin, y: y - dh, width: dw, height: dh });
+        y -= (dh + 8);
+      } catch (_) {}
+    };
+
+    const drawRunsBlock = async (runs, { x = margin, widthLimit = maxW, lineHeight = 1.42, spaceAfter = 5, prefix = '' } = {}) => {
+      const tokens = [];
+      for (const r of runs) {
+        if (r.img) { tokens.push(r); continue; }
+        if (r.br) { tokens.push({ br: true, size: r.size || fontSize }); continue; }
+        for (const part of r.text.split(/(\s+)/)) {
+          if (part) tokens.push({ ...r, text: part });
+        }
+      }
+      if (!tokens.length) return;
+
+      const lines = [[]];
+      let curW = 0;
+      for (const tok of tokens) {
+        if (tok.img) {
+          if (lines[lines.length - 1].length) lines.push([]);
+          lines.push([tok]);
+          lines.push([]);
+          curW = 0;
+          continue;
+        }
+        if (tok.br) { lines.push([]); curW = 0; continue; }
+        const fnt = await getFont(tok.family, tok.bold, tok.italic);
+        const w = hasNonWinAnsi(tok.text)
+          ? measureUnicodeTextPt(tok.text, { fontSize: tok.size, bold: tok.bold, italic: tok.italic, fontFamily: tok.family })
+          : fnt.widthOfTextAtSize(sanitizeWinAnsi(tok.text), tok.size);
+        const isSpace = /^\s+$/.test(tok.text);
+        if (curW > 0 && curW + w > widthLimit && !isSpace) {
+          lines.push([{ ...tok, _f: fnt, _w: w }]);
+          curW = w;
+        } else {
+          if (curW === 0 && isSpace) continue;
+          lines[lines.length - 1].push({ ...tok, _f: fnt, _w: w });
+          curW += w;
+        }
+      }
+
+      let drewPrefix = false;
+      for (const ln of lines) {
+        if (ln.length === 1 && ln[0].img) {
+          await drawEmbeddedImg(ln[0].img);
+          continue;
+        }
+        while (ln.length && /^\s+$/.test(ln[ln.length - 1].text)) ln.pop();
+        if (!ln.length) continue;
+        const maxSz = ln.reduce((m, t) => Math.max(m, t.size || fontSize), fontSize);
+        const stepH = maxSz * lineHeight;
+        ensureSpace(stepH);
+        const baseY = y - maxSz * 0.88;
+
+        if (prefix && !drewPrefix) {
+          drewPrefix = true;
+          const pf = await getFont(fam, false, false);
+          page.drawText(sanitizeWinAnsi(prefix), { x: x - 16, y: baseY, size: maxSz, font: pf, color: rgb(0.2, 0.25, 0.33) });
+        }
+
+        const fullLine = ln.map(t => t.text).join('');
+        if (hasNonWinAnsi(fullLine)) {
+          const lead = ln[0];
+          const png = await renderUnicodeLinePng(fullLine, { fontSize: maxSz, bold: !!lead.bold, italic: !!lead.italic, colorHex: lead.color || '#1e293b', fontFamily: lead.family || fam });
+          const emb = await pdfDoc.embedPng(png.bytes);
+          const sc = png.wPt > widthLimit ? (widthLimit / png.wPt) : 1;
+          page.drawImage(emb, { x, y: baseY - maxSz * 0.2, width: png.wPt * sc, height: png.hPt * sc });
+        } else {
+          let dx = x;
+          for (const t of ln) {
+            const c = hexToRgb01(t.color || '#1e293b');
+            page.drawText(sanitizeWinAnsi(t.text), { x: dx, y: baseY, size: t.size, font: t._f, color: rgb(c.r, c.g, c.b) });
+            if (t.underline && t.text.trim()) {
+              page.drawLine({ start: { x: dx, y: baseY - 1.5 }, end: { x: dx + t._w, y: baseY - 1.5 }, thickness: 0.6, color: rgb(c.r, c.g, c.b) });
+            }
+            dx += t._w;
+          }
+        }
+        y -= stepH;
+      }
+      y -= spaceAfter;
+    };
+
+    const drawHtmlTable = async (tableEl) => {
+      const trs = Array.from(tableEl.querySelectorAll('tr'));
+      if (!trs.length) return;
+      const rows = trs.map(tr => Array.from(tr.querySelectorAll('th, td')).map(c => c.textContent.replace(/\s+/g, ' ').trim()));
+      const colCount = Math.max(...rows.map(r => r.length), 1);
+      const colW = maxW / colCount;
+      const cSize = Math.max(7, Math.min(fontSize - 1, 9.5));
+      const cLineH = cSize * 1.32;
+      const fReg = await getFont(fam, false, false);
+      const fBold = await getFont(fam, true, false);
+      const hasHdr = trs[0].querySelector('th') !== null;
+
+      const wrapCell = (txt, f, isB) => {
+        const lim = Math.max(14, colW - 6);
+        const words = String(txt || '').split(' ');
+        const out = [];
+        let cur = '';
+        for (const w of words) {
+          const cand = cur ? `${cur} ${w}` : w;
+          const mw = hasNonWinAnsi(cand) ? measureUnicodeTextPt(cand, { fontSize: cSize, bold: isB, fontFamily: fam }) : f.widthOfTextAtSize(sanitizeWinAnsi(cand), cSize);
+          if (mw <= lim) cur = cand;
+          else { if (cur) out.push(cur); cur = w; }
+        }
+        if (cur) out.push(cur);
+        return out.length ? out : [''];
+      };
+
+      const prepRow = (rowArr, isH) => {
+        const f = isH ? fBold : fReg;
+        const cells = [];
+        let maxL = 1;
+        for (let c = 0; c < colCount; c++) {
+          const ls = wrapCell(rowArr[c] || '', f, isH);
+          cells.push(ls);
+          if (ls.length > maxL) maxL = ls.length;
+        }
+        return { cells, rowH: maxL * cLineH + 7, isH };
+      };
+
+      const hdrPrep = hasHdr ? prepRow(rows[0], true) : null;
+      const renderRow = async (p, ri) => {
+        const f = p.isH ? fBold : fReg;
+        const bot = y - p.rowH;
+        if (p.isH) page.drawRectangle({ x: margin, y: bot, width: maxW, height: p.rowH, color: rgb(0.92, 0.94, 0.98) });
+        else if (ri % 2 === 0) page.drawRectangle({ x: margin, y: bot, width: maxW, height: p.rowH, color: rgb(0.97, 0.98, 0.99) });
+        for (let c = 0; c < colCount; c++) {
+          const cx = margin + c * colW;
+          for (let li = 0; li < p.cells[c].length; li++) {
+            const ln = p.cells[c][li];
+            const ly = y - 3.5 - (li + 0.85) * cLineH;
+            if (!ln) continue;
+            if (hasNonWinAnsi(ln)) {
+              const png = await renderUnicodeLinePng(ln, { fontSize: cSize, bold: p.isH, colorHex: '#141f33', fontFamily: fam });
+              const emb = await pdfDoc.embedPng(png.bytes);
+              const sc = Math.min(1, (colW - 6) / png.wPt);
+              page.drawImage(emb, { x: cx + 3, y: ly - cSize * 0.2, width: png.wPt * sc, height: png.hPt * sc });
+            } else {
+              page.drawText(sanitizeWinAnsi(ln), { x: cx + 3, y: ly, size: cSize, font: f, color: rgb(0.08, 0.12, 0.2) });
+            }
+          }
+          page.drawRectangle({ x: cx, y: bot, width: colW, height: p.rowH, borderColor: rgb(0.82, 0.85, 0.9), borderWidth: 0.4 });
+        }
+        y -= p.rowH;
+      };
+
+      for (let ri = 0; ri < rows.length; ri++) {
+        const isH = ri === 0 && hasHdr;
+        const p = isH ? hdrPrep : prepRow(rows[ri], false);
+        const broke = ensureSpace(p.rowH + 2);
+        if (broke && hasHdr && !isH && hdrPrep) await renderRow(hdrPrep, 0);
+        await renderRow(p, ri);
+      }
+      y -= 8;
+    };
+
+    const walkBlock = async (node, listDepth = 0) => {
+      if (!node) return;
+      if (node.nodeType === 3) {
+        const t = node.nodeValue.trim();
+        if (t) await drawRunsBlock([{ text: t, size: fontSize, family: fam, color: '#1e293b' }]);
+        return;
+      }
+      if (node.nodeType !== 1) return;
+      const tag = node.tagName.toLowerCase();
+      if (['script', 'style', 'noscript'].includes(tag)) return;
+      if (tag === 'img') { await drawEmbeddedImg(node); return; }
+      if (tag === 'table') { await drawHtmlTable(node); return; }
+      if (tag === 'hr') {
+        ensureSpace(12);
+        page.drawLine({ start: { x: margin, y: y - 5 }, end: { x: pageW - margin, y: y - 5 }, thickness: 0.7, color: rgb(0.8, 0.84, 0.9) });
+        y -= 12;
+        return;
+      }
+      if (tag === 'h1' || tag === 'h2' || tag === 'h3' || tag === 'h4') {
+        const sz = tag === 'h1' ? fontSize + 8 : tag === 'h2' ? fontSize + 4.5 : tag === 'h3' ? fontSize + 2 : fontSize + 1;
+        y -= 5;
+        const runs = collectRuns(node, { size: sz, bold: true, family: fam, color: '#0f172a' });
+        await drawRunsBlock(runs, { spaceAfter: 4 });
+        if (tag === 'h1' || tag === 'h2') {
+          page.drawLine({ start: { x: margin, y: y + 2 }, end: { x: pageW - margin, y: y + 2 }, thickness: tag === 'h1' ? 0.8 : 0.4, color: rgb(0.82, 0.86, 0.92) });
+          y -= 4;
+        }
+        return;
+      }
+      if (tag === 'ul' || tag === 'ol') {
+        const items = Array.from(node.children).filter(c => c.tagName.toLowerCase() === 'li');
+        const indent = 18 + listDepth * 14;
+        for (let idx = 0; idx < items.length; idx++) {
+          const li = items[idx];
+          const nestedLists = [];
+          const inlineNodes = [];
+          for (const ch of li.childNodes) {
+            if (ch.nodeType === 1 && (ch.tagName.toLowerCase() === 'ul' || ch.tagName.toLowerCase() === 'ol')) nestedLists.push(ch);
+            else inlineNodes.push(ch);
+          }
+          const runs = [];
+          for (const ch of inlineNodes) collectRuns(ch, { size: fontSize, family: fam, color: '#1e293b' }, runs);
+          const prefix = tag === 'ol' ? `${idx + 1}.` : '•';
+          await drawRunsBlock(runs, { x: margin + indent, widthLimit: Math.max(60, maxW - indent), spaceAfter: 3, prefix });
+          for (const nl of nestedLists) await walkBlock(nl, listDepth + 1);
+        }
+        y -= 3;
+        return;
+      }
+      if (tag === 'pre') {
+        const lines = (node.textContent || '').replace(/\r/g, '').split('\n');
+        const fMono = await getFont('Courier', false, false);
+        const sz = Math.max(8, fontSize - 1.5);
+        for (const cl of lines) {
+          ensureSpace(sz * 1.45);
+          page.drawRectangle({ x: margin, y: y - sz * 1.3, width: maxW, height: sz * 1.4, color: rgb(0.95, 0.96, 0.98) });
+          if (hasNonWinAnsi(cl)) {
+            const png = await renderUnicodeLinePng(cl, { fontSize: sz, colorHex: '#1e293b', fontFamily: 'Courier' });
+            const emb = await pdfDoc.embedPng(png.bytes);
+            page.drawImage(emb, { x: margin + 6, y: y - sz * 1.2, width: Math.min(maxW - 12, png.wPt), height: png.hPt });
+          } else {
+            page.drawText(sanitizeWinAnsi(cl), { x: margin + 6, y: y - sz * 1.0, size: sz, font: fMono, color: rgb(0.12, 0.16, 0.24) });
+          }
+          y -= sz * 1.4;
+        }
+        y -= 6;
+        return;
+      }
+      if (tag === 'blockquote') {
+        const runs = collectRuns(node, { size: fontSize, italic: true, family: fam, color: '#475569' });
+        const startY = y;
+        const startPg = page;
+        await drawRunsBlock(runs, { x: margin + 12, widthLimit: maxW - 14, spaceAfter: 6 });
+        if (page === startPg) {
+          page.drawRectangle({ x: margin + 2, y: y + 4, width: 2.5, height: Math.max(12, startY - y - 4), color: rgb(0.75, 0.8, 0.86) });
+        }
+        return;
+      }
+      if (tag === 'p') {
+        const runs = collectRuns(node, { size: fontSize, family: fam, color: '#1e293b' });
+        await drawRunsBlock(runs, { spaceAfter: 5 });
+        return;
+      }
+      for (const ch of node.childNodes) await walkBlock(ch, listDepth);
+    };
+
+    for (const ch of parsed.body.childNodes) await walkBlock(ch, 0);
+    return new Blob([await pdfDoc.save({ useObjectStreams: true })], { type: 'application/pdf' });
+  }
+
   function htmlToPdfSections(htmlString) {
-    const doc = new DOMParser().parseFromString(htmlString || '', 'text/html');
+    const cleanHtml = FCPro.utils?.sanitizeHtml ? FCPro.utils.sanitizeHtml(htmlString || '') : (htmlString || '');
+    const doc = new DOMParser().parseFromString(cleanHtml, 'text/html');
     const sections = [];
     function walk(node) {
       if (!node) return;
@@ -2255,9 +3012,15 @@
           txt.split(/\r?\n/).forEach(line => sections.push({ type: 'p', text: line }));
           sections.push({ type: 'p', text: '', gapAfter: 2 });
         }
+      } else if (tag === 'ol' || tag === 'ul') {
+        const items = Array.from(node.children).filter(c => c.tagName.toLowerCase() === 'li');
+        items.forEach((li, idx) => {
+          const txt = li.textContent.trim();
+          if (txt) sections.push({ type: 'p', text: `${tag === 'ol' ? `${idx + 1}.` : '•'}  ${txt}`, gapAfter: 2, indent: 12 });
+        });
       } else if (tag === 'li') {
         const txt = node.textContent.trim();
-        if (txt) sections.push({ type: 'p', text: `•  ${txt}`, gapAfter: 2 });
+        if (txt) sections.push({ type: 'p', text: `•  ${txt}`, gapAfter: 2, indent: 12 });
       } else if (tag === 'table') {
         const rows = [];
         node.querySelectorAll('tr').forEach(tr => {
@@ -2275,9 +3038,64 @@
     return sections;
   }
 
+  /**
+   * Built-in canvas annotation drawer used when rasterizing redacted pages
+   * (so redaction permanently destroys underlying text even if visualEditor isn't loaded).
+   */
+  async function drawAnnotationsFallbackToCtx(ctx, list, dispW, dispH) {
+    if (FCPro.visualEditor?.renderAnnotationsToCtx) {
+      FCPro.visualEditor.renderAnnotationsToCtx(ctx, list, dispW, dispH);
+      return;
+    }
+    for (const a of list) {
+      if (!a || a.visible === false) continue;
+      ctx.save();
+      ctx.globalAlpha = a.opacity ?? 1;
+      const rotRad = ((a.rotation || 0) * Math.PI) / 180;
+      if (a.type === 'whiteout' || a.type === 'redact') {
+        const bw = a.w * dispW, bh = a.h * dispH;
+        const cx = (a.x + a.w / 2) * dispW, cy = (a.y + a.h / 2) * dispH;
+        ctx.translate(cx, cy);
+        if (rotRad) ctx.rotate(rotRad);
+        ctx.fillStyle = a.color && a.type === 'redact' ? a.color : '#FFFFFF';
+        ctx.fillRect(-bw / 2, -bh / 2, bw, bh);
+      } else if (a.type === 'rect' || a.type === 'highlight') {
+        const bw = a.w * dispW, bh = a.h * dispH;
+        const cx = (a.x + a.w / 2) * dispW, cy = (a.y + a.h / 2) * dispH;
+        ctx.translate(cx, cy);
+        if (rotRad) ctx.rotate(rotRad);
+        if (a.type === 'highlight') {
+          ctx.globalAlpha = a.opacity ?? 0.35;
+          ctx.fillStyle = a.color || '#fef08a';
+          ctx.fillRect(-bw / 2, -bh / 2, bw, bh);
+        } else {
+          if (a.fill) { ctx.fillStyle = a.color || '#0f172a'; ctx.globalAlpha = (a.opacity ?? 1) * 0.25; ctx.fillRect(-bw / 2, -bh / 2, bw, bh); ctx.globalAlpha = a.opacity ?? 1; }
+          ctx.strokeStyle = a.color || '#0f172a';
+          ctx.lineWidth = a.lineWidth || 2;
+          ctx.strokeRect(-bw / 2, -bh / 2, bw, bh);
+        }
+      } else if (a.type === 'text') {
+        const scaleRef = dispW / (a.refWidth || 600);
+        const size = (a.fontSize || 18) * scaleRef;
+        ctx.fillStyle = a.color || '#0f172a';
+        ctx.font = `${a.italic ? 'italic ' : ''}${a.bold ? '700 ' : '400 '}${size}px 'Noto Sans Devanagari', Inter, Arial, sans-serif`;
+        ctx.textBaseline = 'top';
+        const lines = String(a.text || '').split('\n');
+        lines.forEach((ln, idx) => ctx.fillText(ln, a.x * dispW + 4 * scaleRef, a.y * dispH + 4 * scaleRef + idx * size * 1.28));
+      } else if (a.type === 'image' && a.dataUrl) {
+        try {
+          const img = await loadImageElement(await (await fetch(a.dataUrl)).blob());
+          ctx.drawImage(img, a.x * dispW, a.y * dispH, a.w * dispW, a.h * dispH);
+        } catch (_) {}
+      }
+      ctx.restore();
+    }
+  }
+
   async function applyAnnotationsToPdf(file, annotationsByPage, onProgress) {
-    const { PDFDocument, StandardFonts, rgb, degrees } = getPdfLib();
-    const pdfDoc = await PDFDocument.load(new Uint8Array(await file.arrayBuffer()), { ignoreEncryption: true });
+    const { StandardFonts, rgb, degrees } = getPdfLib();
+    const pdfDoc = await loadPdfLibDoc(file);
+    let pdfjsDoc = null;
     const pages = pdfDoc.getPages();
     const fontCache = {};
     const getFont = async (family = 'Helvetica', bold = false, italic = false) => {
@@ -2310,25 +3128,25 @@
       return { x: cx + lx * cos - ly * sin, y: cy + lx * sin + ly * cos };
     };
 
-    const wrapPdfLines = (rawText, font, size, maxW) => {
+    const wrapPdfLines = (rawText, font, size, maxW, opts = {}) => {
       const paragraphs = String(rawText || '').split('\n');
       const out = [];
+      const meas = (s) => hasNonWinAnsi(s) ? measureUnicodeTextPt(s, { fontSize: size, bold: opts.bold, italic: opts.italic, fontFamily: opts.fontFamily }) : font.widthOfTextAtSize(sanitizeWinAnsi(s), size);
       for (const para of paragraphs) {
-        const safe = sanitizeWinAnsi(para);
-        if (!safe) { out.push(''); continue; }
-        if (!maxW || maxW < size * 1.5) { out.push(safe); continue; }
-        const words = safe.split(' ');
+        if (!para) { out.push(''); continue; }
+        if (!maxW || maxW < size * 1.5) { out.push(para); continue; }
+        const words = para.split(' ');
         let cur = '';
         for (const w of words) {
           const test = cur ? `${cur} ${w}` : w;
-          if (font.widthOfTextAtSize(test, size) <= maxW) {
+          if (meas(test) <= maxW) {
             cur = test;
           } else {
             if (cur) out.push(cur);
-            if (font.widthOfTextAtSize(w, size) > maxW) {
+            if (meas(w) > maxW) {
               let chunk = '';
-              for (const ch of w) {
-                if (font.widthOfTextAtSize(chunk + ch, size) > maxW) { if (chunk) out.push(chunk); chunk = ch; }
+              for (const ch of Array.from(w)) {
+                if (chunk && meas(chunk + ch) > maxW) { out.push(chunk); chunk = ch; }
                 else chunk += ch;
               }
               cur = chunk;
@@ -2341,30 +3159,50 @@
     };
 
     const pageKeys = Object.keys(annotationsByPage || {});
-    for (let k = 0; k < pageKeys.length; k++) {
-      const pNum = parseInt(pageKeys[k], 10);
-      const rawList = annotationsByPage[pNum];
-      const list = (rawList || []).filter(a => a && a.visible !== false);
-      if (!list.length || pNum < 1 || pNum > pages.length) continue;
-      if (onProgress) onProgress(k + 1, pageKeys.length, `Page ${pNum}…`);
+    try {
+      for (let k = 0; k < pageKeys.length; k++) {
+        const pNum = parseInt(pageKeys[k], 10);
+        const rawList = annotationsByPage[pNum];
+        const list = (rawList || []).filter(a => a && a.visible !== false);
+        if (!list.length || pNum < 1 || pNum > pages.length) continue;
+        if (onProgress) onProgress(k + 1, pageKeys.length, `Page ${pNum}…`);
 
-      const page = pages[pNum - 1];
-      const { width: pW, height: pH } = page.getSize();
-      const pageRot = normalizeAngle(page.getRotation().angle || 0);
+        const pageIdx = pNum - 1;
+        const page = pdfDoc.getPage(pageIdx);
+        const vb = getVisualBox(page);
+        const hasRedaction = list.some(a => a.type === 'whiteout' || a.type === 'redact');
 
-      if (pageRot === 0) {
-        for (const a of list) {
-          const c = hexToRgb01(a.color || '#0f172a');
-          const opacity = a.opacity ?? 1;
-          const rotDeg = a.rotation || 0;
+        // TRUE REDACTION: burn page + redaction boxes to pixels and replace page so ZERO hidden text survives!
+        if (hasRedaction) {
+          if (!pdfjsDoc) pdfjsDoc = await loadPdfJsDoc(file);
+          const scale = 2.5;
+          const { canvas } = await renderPdfPageToCanvas(pdfjsDoc, pNum, { scale, background: '#FFFFFF' });
+          const ctx = canvas.getContext('2d');
+          ctx.save();
+          ctx.scale(scale, scale);
+          await drawAnnotationsFallbackToCtx(ctx, list, vb.visW, vb.visH);
+          ctx.restore();
+          const pngBlob = await new Promise((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error('Redaction render failed')), 'image/png'));
+          const embedded = await pdfDoc.embedPng(new Uint8Array(await pngBlob.arrayBuffer()));
+          pdfDoc.removePage(pageIdx);
+          const cleanPage = pdfDoc.insertPage(pageIdx, [vb.visW, vb.visH]);
+          cleanPage.drawImage(embedded, { x: 0, y: 0, width: vb.visW, height: vb.visH });
+          continue;
+        }
 
-          if (a.type === 'rect' || a.type === 'whiteout') {
-            const bw = a.w * pW, bh = a.h * pH;
-            const cx = (a.x + a.w / 2) * pW, cy = pH - (a.y + a.h / 2) * pH;
-            const o = rotateLocal(cx, cy, -bw / 2, -bh / 2, rotDeg);
-            if (a.type === 'whiteout') {
-              page.drawRectangle({ x: o.x, y: o.y, width: bw, height: bh, color: rgb(1, 1, 1), opacity: 1, rotate: degrees(-rotDeg) });
-            } else {
+        const { width: pW, height: pH } = page.getSize();
+        const pageRot = vb.rot;
+
+        if (pageRot === 0) {
+          for (const a of list) {
+            const c = hexToRgb01(a.color || '#0f172a');
+            const opacity = a.opacity ?? 1;
+            const rotDeg = a.rotation || 0;
+
+            if (a.type === 'rect') {
+              const bw = a.w * pW, bh = a.h * pH;
+              const cx = (a.x + a.w / 2) * pW, cy = pH - (a.y + a.h / 2) * pH;
+              const o = rotateLocal(cx, cy, -bw / 2, -bh / 2, rotDeg);
               page.drawRectangle({
                 x: o.x, y: o.y, width: bw, height: bh,
                 color: a.fill ? rgb(c.r, c.g, c.b) : undefined,
@@ -2374,127 +3212,142 @@
                 borderOpacity: opacity,
                 rotate: degrees(-rotDeg)
               });
-            }
-          } else if (a.type === 'highlight') {
-            const bw = a.w * pW, bh = a.h * pH;
-            const cx = (a.x + a.w / 2) * pW, cy = pH - (a.y + a.h / 2) * pH;
-            const o = rotateLocal(cx, cy, -bw / 2, -bh / 2, rotDeg);
-            page.drawRectangle({ x: o.x, y: o.y, width: bw, height: bh, color: rgb(c.r, c.g, c.b), opacity: a.opacity ?? 0.35, rotate: degrees(-rotDeg) });
-          } else if (a.type === 'circle') {
-            const rx = Math.abs(a.w * pW) / 2, ry = Math.abs(a.h * pH) / 2;
-            const cx = (a.x + a.w / 2) * pW, cy = pH - (a.y + a.h / 2) * pH;
-            if (Math.abs(rotDeg) < 0.01) {
-              page.drawEllipse({
-                x: cx, y: cy, xScale: rx, yScale: ry,
-                color: a.fill ? rgb(c.r, c.g, c.b) : undefined,
-                borderColor: rgb(c.r, c.g, c.b),
-                borderWidth: a.lineWidth || 2,
-                opacity: a.fill ? opacity * 0.25 : opacity,
-                borderOpacity: opacity
-              });
-            } else {
-              const segs = 48;
-              let prev = rotateLocal(cx, cy, rx, 0, rotDeg);
-              for (let s = 1; s <= segs; s++) {
-                const ang = (s / segs) * Math.PI * 2;
-                const pt = rotateLocal(cx, cy, Math.cos(ang) * rx, Math.sin(ang) * ry, rotDeg);
-                page.drawLine({ start: prev, end: pt, thickness: a.lineWidth || 2, color: rgb(c.r, c.g, c.b), opacity });
-                prev = pt;
+            } else if (a.type === 'highlight') {
+              const bw = a.w * pW, bh = a.h * pH;
+              const cx = (a.x + a.w / 2) * pW, cy = pH - (a.y + a.h / 2) * pH;
+              const o = rotateLocal(cx, cy, -bw / 2, -bh / 2, rotDeg);
+              page.drawRectangle({ x: o.x, y: o.y, width: bw, height: bh, color: rgb(c.r, c.g, c.b), opacity: a.opacity ?? 0.35, rotate: degrees(-rotDeg) });
+            } else if (a.type === 'circle') {
+              const rx = Math.abs(a.w * pW) / 2, ry = Math.abs(a.h * pH) / 2;
+              const cx = (a.x + a.w / 2) * pW, cy = pH - (a.y + a.h / 2) * pH;
+              if (Math.abs(rotDeg) < 0.01) {
+                page.drawEllipse({
+                  x: cx, y: cy, xScale: rx, yScale: ry,
+                  color: a.fill ? rgb(c.r, c.g, c.b) : undefined,
+                  borderColor: rgb(c.r, c.g, c.b),
+                  borderWidth: a.lineWidth || 2,
+                  opacity: a.fill ? opacity * 0.25 : opacity,
+                  borderOpacity: opacity
+                });
+              } else {
+                const segs = 48;
+                let prev = rotateLocal(cx, cy, rx, 0, rotDeg);
+                for (let s = 1; s <= segs; s++) {
+                  const ang = (s / segs) * Math.PI * 2;
+                  const pt = rotateLocal(cx, cy, Math.cos(ang) * rx, Math.sin(ang) * ry, rotDeg);
+                  page.drawLine({ start: prev, end: pt, thickness: a.lineWidth || 2, color: rgb(c.r, c.g, c.b), opacity });
+                  prev = pt;
+                }
               }
-            }
-          } else if (a.type === 'line' || a.type === 'arrow') {
-            let x1 = a.x1 * pW, y1 = pH - a.y1 * pH, x2 = a.x2 * pW, y2 = pH - a.y2 * pH;
-            if (Math.abs(rotDeg) >= 0.01) {
-              const cx = (x1 + x2) / 2, cy = (y1 + y2) / 2;
-              const p1 = rotateLocal(cx, cy, x1 - cx, y1 - cy, rotDeg);
-              const p2 = rotateLocal(cx, cy, x2 - cx, y2 - cy, rotDeg);
-              x1 = p1.x; y1 = p1.y; x2 = p2.x; y2 = p2.y;
-            }
-            page.drawLine({ start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, thickness: a.lineWidth || 2, color: rgb(c.r, c.g, c.b), opacity });
-            if (a.type === 'arrow') {
-              const ang = Math.atan2(y2 - y1, x2 - x1);
-              const len = 10 + (a.lineWidth || 2);
-              page.drawLine({ start: { x: x2, y: y2 }, end: { x: x2 - len * Math.cos(ang - 0.45), y: y2 - len * Math.sin(ang - 0.45) }, thickness: a.lineWidth || 2, color: rgb(c.r, c.g, c.b), opacity });
-              page.drawLine({ start: { x: x2, y: y2 }, end: { x: x2 - len * Math.cos(ang + 0.45), y: y2 - len * Math.sin(ang + 0.45) }, thickness: a.lineWidth || 2, color: rgb(c.r, c.g, c.b), opacity });
-            }
-          } else if (a.type === 'draw' && a.points?.length > 1) {
-            const pts = a.points.map(p => ({ x: p.x * pW, y: pH - p.y * pH }));
-            if (Math.abs(rotDeg) >= 0.01) {
-              const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
-              const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
-              const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
-              for (let i = 0; i < pts.length; i++) pts[i] = rotateLocal(cx, cy, pts[i].x - cx, pts[i].y - cy, rotDeg);
-            }
-            for (let i = 1; i < pts.length; i++) {
-              page.drawLine({ start: pts[i - 1], end: pts[i], thickness: a.lineWidth || 2.5, color: rgb(c.r, c.g, c.b), opacity });
-            }
-          } else if (a.type === 'text') {
-            const scaleRef = pW / (a.refWidth || 600);
-            const size = (a.fontSize || 18) * scaleRef;
-            const font = await getFont(a.fontFamily || 'Helvetica', !!a.bold, !!a.italic);
-            const pad = 4 * scaleRef;
-            const bw = (a.w || 0.36) * pW;
-            const lines = wrapPdfLines(a.text || '', font, size, bw - pad * 2);
-            const lineH = size * 1.28;
-            const bh = Math.max((a.h || 0) * pH, lines.length * lineH + pad * 2);
-            const cx = (a.x + (a.w || 0.36) / 2) * pW;
-            const cy = pH - a.y * pH - bh / 2;
-            const align = a.align || 'left';
-
-            if (a.bgColor) {
-              const bg = hexToRgb01(a.bgColor);
-              const bo = rotateLocal(cx, cy, -bw / 2, -bh / 2, rotDeg);
-              page.drawRectangle({ x: bo.x, y: bo.y, width: bw, height: bh, color: rgb(bg.r, bg.g, bg.b), opacity, rotate: degrees(-rotDeg) });
-            }
-
-            lines.forEach((ln, idx) => {
-              if (!ln) return;
-              const lw = font.widthOfTextAtSize(ln, size);
-              let lx = -bw / 2 + pad;
-              if (align === 'center') lx = -lw / 2;
-              else if (align === 'right') lx = bw / 2 - lw - pad;
-              const ly = bh / 2 - pad - (idx + 0.85) * lineH;
-              const pt = rotateLocal(cx, cy, lx, ly, rotDeg);
-              page.drawText(ln, { x: pt.x, y: pt.y, size, font, color: rgb(c.r, c.g, c.b), opacity, rotate: degrees(-rotDeg) });
-              if (a.underline && ln.trim()) {
-                const uLy = ly - size * 0.14;
-                const u1 = rotateLocal(cx, cy, lx, uLy, rotDeg);
-                const u2 = rotateLocal(cx, cy, lx + lw, uLy, rotDeg);
-                page.drawLine({ start: u1, end: u2, thickness: Math.max(0.8, size * 0.06), color: rgb(c.r, c.g, c.b), opacity });
+            } else if (a.type === 'line' || a.type === 'arrow') {
+              let x1 = a.x1 * pW, y1 = pH - a.y1 * pH, x2 = a.x2 * pW, y2 = pH - a.y2 * pH;
+              if (Math.abs(rotDeg) >= 0.01) {
+                const cx = (x1 + x2) / 2, cy = (y1 + y2) / 2;
+                const p1 = rotateLocal(cx, cy, x1 - cx, y1 - cy, rotDeg);
+                const p2 = rotateLocal(cx, cy, x2 - cx, y2 - cy, rotDeg);
+                x1 = p1.x; y1 = p1.y; x2 = p2.x; y2 = p2.y;
               }
-            });
-          } else if (a.type === 'image' && a.dataUrl) {
-            let blob = await (await fetch(a.dataUrl)).blob();
-            if (a.flipH) {
-              const bmp = await createImageBitmap(blob);
-              const fc = document.createElement('canvas');
-              fc.width = bmp.width; fc.height = bmp.height;
-              const fctx = fc.getContext('2d');
-              fctx.translate(fc.width, 0); fctx.scale(-1, 1); fctx.drawImage(bmp, 0, 0);
-              bmp.close?.();
-              blob = await new Promise(res => fc.toBlob(res, 'image/png'));
+              page.drawLine({ start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, thickness: a.lineWidth || 2, color: rgb(c.r, c.g, c.b), opacity });
+              if (a.type === 'arrow') {
+                const ang = Math.atan2(y2 - y1, x2 - x1);
+                const len = 10 + (a.lineWidth || 2);
+                page.drawLine({ start: { x: x2, y: y2 }, end: { x: x2 - len * Math.cos(ang - 0.45), y: y2 - len * Math.sin(ang - 0.45) }, thickness: a.lineWidth || 2, color: rgb(c.r, c.g, c.b), opacity });
+                page.drawLine({ start: { x: x2, y: y2 }, end: { x: x2 - len * Math.cos(ang + 0.45), y: y2 - len * Math.sin(ang + 0.45) }, thickness: a.lineWidth || 2, color: rgb(c.r, c.g, c.b), opacity });
+              }
+            } else if (a.type === 'draw' && a.points?.length > 1) {
+              const pts = a.points.map(p => ({ x: p.x * pW, y: pH - p.y * pH }));
+              if (Math.abs(rotDeg) >= 0.01) {
+                const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+                const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+                const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+                for (let i = 0; i < pts.length; i++) pts[i] = rotateLocal(cx, cy, pts[i].x - cx, pts[i].y - cy, rotDeg);
+              }
+              for (let i = 1; i < pts.length; i++) {
+                page.drawLine({ start: pts[i - 1], end: pts[i], thickness: a.lineWidth || 2.5, color: rgb(c.r, c.g, c.b), opacity });
+              }
+            } else if (a.type === 'text') {
+              const scaleRef = pW / (a.refWidth || 600);
+              const size = (a.fontSize || 18) * scaleRef;
+              const font = await getFont(a.fontFamily || 'Helvetica', !!a.bold, !!a.italic);
+              const pad = 4 * scaleRef;
+              const bw = (a.w || 0.36) * pW;
+              const lines = wrapPdfLines(a.text || '', font, size, bw - pad * 2, { bold: !!a.bold, italic: !!a.italic, fontFamily: a.fontFamily || 'Helvetica' });
+              const lineH = size * 1.28;
+              const bh = Math.max((a.h || 0) * pH, lines.length * lineH + pad * 2);
+              const cx = (a.x + (a.w || 0.36) / 2) * pW;
+              const cy = pH - a.y * pH - bh / 2;
+              const align = a.align || 'left';
+
+              if (a.bgColor) {
+                const bg = hexToRgb01(a.bgColor);
+                const bo = rotateLocal(cx, cy, -bw / 2, -bh / 2, rotDeg);
+                page.drawRectangle({ x: bo.x, y: bo.y, width: bw, height: bh, color: rgb(bg.r, bg.g, bg.b), opacity, rotate: degrees(-rotDeg) });
+              }
+
+              for (let idx = 0; idx < lines.length; idx++) {
+                const ln = lines[idx];
+                if (!ln) continue;
+                const ly = bh / 2 - pad - (idx + 0.85) * lineH;
+                if (hasNonWinAnsi(ln)) {
+                  const png = await renderUnicodeLinePng(ln, { fontSize: size, bold: !!a.bold, italic: !!a.italic, colorHex: a.color || '#0f172a', fontFamily: a.fontFamily || 'Helvetica' });
+                  const emb = await pdfDoc.embedPng(png.bytes);
+                  const lw = Math.min(bw - pad * 2, png.wPt);
+                  const lh = png.hPt * (lw / png.wPt);
+                  let lx = -bw / 2 + pad;
+                  if (align === 'center') lx = -lw / 2;
+                  else if (align === 'right') lx = bw / 2 - lw - pad;
+                  const pt = rotateLocal(cx, cy, lx, ly - size * 0.2, rotDeg);
+                  page.drawImage(emb, { x: pt.x, y: pt.y, width: lw, height: lh, opacity, rotate: degrees(-rotDeg) });
+                } else {
+                  const safeLn = sanitizeWinAnsi(ln);
+                  const lw = font.widthOfTextAtSize(safeLn, size);
+                  let lx = -bw / 2 + pad;
+                  if (align === 'center') lx = -lw / 2;
+                  else if (align === 'right') lx = bw / 2 - lw - pad;
+                  const pt = rotateLocal(cx, cy, lx, ly, rotDeg);
+                  page.drawText(safeLn, { x: pt.x, y: pt.y, size, font, color: rgb(c.r, c.g, c.b), opacity, rotate: degrees(-rotDeg) });
+                  if (a.underline && safeLn.trim()) {
+                    const uLy = ly - size * 0.14;
+                    const u1 = rotateLocal(cx, cy, lx, uLy, rotDeg);
+                    const u2 = rotateLocal(cx, cy, lx + lw, uLy, rotDeg);
+                    page.drawLine({ start: u1, end: u2, thickness: Math.max(0.8, size * 0.06), color: rgb(c.r, c.g, c.b), opacity });
+                  }
+                }
+              }
+            } else if (a.type === 'image' && a.dataUrl) {
+              let blob = await (await fetch(a.dataUrl)).blob();
+              if (a.flipH) {
+                const bmp = await createImageBitmap(blob);
+                const fc = document.createElement('canvas');
+                fc.width = bmp.width; fc.height = bmp.height;
+                const fctx = fc.getContext('2d');
+                fctx.translate(fc.width, 0); fctx.scale(-1, 1); fctx.drawImage(bmp, 0, 0);
+                bmp.close?.();
+                blob = await new Promise(res => fc.toBlob(res, 'image/png'));
+              }
+              const embedded = await embedImageBlobInPdf(pdfDoc, blob, { preserveTransparency: true });
+              const bw = a.w * pW, bh = a.h * pH;
+              const cx = (a.x + a.w / 2) * pW, cy = pH - (a.y + a.h / 2) * pH;
+              const o = rotateLocal(cx, cy, -bw / 2, -bh / 2, rotDeg);
+              page.drawImage(embedded, { x: o.x, y: o.y, width: bw, height: bh, opacity, rotate: degrees(-rotDeg) });
             }
-            const embedded = await embedImageBlobInPdf(pdfDoc, blob, { preserveTransparency: true });
-            const bw = a.w * pW, bh = a.h * pH;
-            const cx = (a.x + a.w / 2) * pW, cy = pH - (a.y + a.h / 2) * pH;
-            const o = rotateLocal(cx, cy, -bw / 2, -bh / 2, rotDeg);
-            page.drawImage(embedded, { x: o.x, y: o.y, width: bw, height: bh, opacity, rotate: degrees(-rotDeg) });
           }
+        } else {
+          const dispW = vb.visW, dispH = vb.visH;
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(dispW * 2); canvas.height = Math.round(dispH * 2);
+          const ctx = canvas.getContext('2d');
+          ctx.scale(2, 2);
+          await drawAnnotationsFallbackToCtx(ctx, list, dispW, dispH);
+          const pngBlob = await new Promise(res => canvas.toBlob(res, 'image/png'));
+          const embedded = await pdfDoc.embedPng(new Uint8Array(await pngBlob.arrayBuffer()));
+          if (pageRot === 90) page.drawImage(embedded, { x: pW, y: 0, width: pH, height: pW, rotate: degrees(90) });
+          else if (pageRot === 180) page.drawImage(embedded, { x: pW, y: pH, width: pW, height: pH, rotate: degrees(180) });
+          else if (pageRot === 270) page.drawImage(embedded, { x: 0, y: pH, width: pH, height: pW, rotate: degrees(270) });
         }
-      } else {
-        const swap = pageRot === 90 || pageRot === 270;
-        const dispW = swap ? pH : pW, dispH = swap ? pW : pH;
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.round(dispW * 2); canvas.height = Math.round(dispH * 2);
-        const ctx = canvas.getContext('2d');
-        ctx.scale(2, 2);
-        FCPro.visualEditor?.renderAnnotationsToCtx?.(ctx, list, dispW, dispH);
-        const pngBlob = await new Promise(res => canvas.toBlob(res, 'image/png'));
-        const embedded = await pdfDoc.embedPng(new Uint8Array(await pngBlob.arrayBuffer()));
-        if (pageRot === 90) page.drawImage(embedded, { x: pW, y: 0, width: pH, height: pW, rotate: degrees(90) });
-        else if (pageRot === 180) page.drawImage(embedded, { x: pW, y: pH, width: pW, height: pH, rotate: degrees(180) });
-        else if (pageRot === 270) page.drawImage(embedded, { x: 0, y: pH, width: pH, height: pW, rotate: degrees(270) });
       }
+    } finally {
+      if (pdfjsDoc) await pdfjsDoc.destroy?.();
     }
     return new Blob([await pdfDoc.save({ useObjectStreams: true })], { type: 'application/pdf' });
   }
@@ -2503,6 +3356,10 @@
     PAGE_SIZES,
     normalizeAngle,
     loadPdfJsDoc,
+    loadPdfLibDoc,
+    inspectPdfProtection,
+    hasPdfFormFields,
+    renderUnicodeLinePng,
     getPdfPageCount,
     progressiveResizeCanvas,
     renderPdfPageToCanvas,
@@ -2519,6 +3376,10 @@
     cropAndResizePdf,
     readMetadata,
     updateMetadata,
+    unlockPdf,
+    protectPdf,
+    readPdfFormFields,
+    fillPdfFormFields,
     repairOrFlattenPdf,
     pdfToImages,
     extractTextFromPdf,
@@ -2526,6 +3387,7 @@
     formatExtractedPages,
     pdfToDocx,
     createVectorTextPdf,
+    renderRichHtmlToPdf,
     htmlToPdfSections,
     applyAnnotationsToPdf
   };

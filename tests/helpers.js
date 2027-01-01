@@ -14,7 +14,7 @@ const ROOT = path.resolve(__dirname, '..');
 const MODULES = path.join(ROOT, 'node_modules');
 
 const CDN_FILES = {
-  'pdf-lib.min.js': 'pdf-lib/dist/pdf-lib.min.js',
+  'pdf-lib.min.js': '@cantoo/pdf-lib/dist/pdf-lib.min.js',
   'pdf.min.js': 'pdfjs-dist/build/pdf.min.js',
   'pdf.worker.min.js': 'pdfjs-dist/build/pdf.worker.min.js',
   'jszip.min.js': 'jszip/dist/jszip.min.js',
@@ -23,13 +23,18 @@ const CDN_FILES = {
   'xlsx.full.min.js': 'xlsx/dist/xlsx.full.min.js',
   'marked.min.js': 'marked/marked.min.js',
   'index.umd.js': 'docx/build/index.umd.js',
+  'chart.umd.js': 'chart.js/dist/chart.umd.js',
   'chart.umd.min.js': 'chart.js/dist/chart.umd.js',
   'jspdf.umd.min.js': 'jspdf/dist/jspdf.umd.min.js',
-  'jspdf.plugin.autotable.min.js': 'jspdf-autotable/dist/jspdf.plugin.autotable.min.js'
+  'jspdf.plugin.autotable.min.js': 'jspdf-autotable/dist/jspdf.plugin.autotable.min.js',
+  'purify.min.js': 'dompurify/dist/purify.min.js',
+  'turndown.js': 'turndown/dist/turndown.js'
 };
 
 const MIME = {
-  '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.pdf': 'application/pdf'
+  '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.pdf': 'application/pdf',
+  '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml',
+  '.xml': 'application/xml', '.txt': 'text/plain'
 };
 
 function startServer() {

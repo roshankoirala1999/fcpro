@@ -1,5 +1,5 @@
 /* ==========================================================================
-   FileCraft Pro — Multi-Page App Shell, Clean URLs, File Handoff & Motion
+   Toolkit Pro — Multi-Page App Shell, Clean URLs, File Handoff, i18n & Motion
    ========================================================================== */
 
 (function (global) {
@@ -13,6 +13,205 @@
   let activeToolId = null;
   let activeCleanup = null;
   let revealObserver = null;
+  let currentLang = 'en';
+  let deferredInstallPrompt = null;
+  let pendingDroppedFiles = null;
+
+  /* ---- Bilingual English / Nepali (नेपाली) Dictionary (Item 34) ---- */
+  const I18N = {
+    en: {
+      heroTitle: 'PDF & File Studio',
+      quickDrop: 'Drop any file to open instantly',
+      browse: 'Browse',
+      searchPlaceholder: 'Search tools…',
+      settings: 'Settings',
+      appearance: 'Appearance',
+      dayMode: 'Day mode',
+      nightMode: 'Night mode',
+      light: 'Light',
+      dark: 'Dark',
+      language: 'Language',
+      languageSub: 'Switch English / नेपाली',
+      manual: 'User Manual (PDF)',
+      manualSub: 'Guide for every tool',
+      offlineTitle: 'Offline Ready',
+      offlineSub: 'Make everything available offline',
+      offlineBtn: 'Save All',
+      offlineSaved: 'Saved',
+      installTitle: 'Install App',
+      installSub: 'Add Toolkit Pro to home screen',
+      installBtn: 'Install',
+      animations: 'Animations',
+      motionOn: 'Smooth motion on',
+      motionOff: 'Reduced motion',
+      on: 'On',
+      off: 'Off',
+      privacy: 'Privacy Policy',
+      privacySub: 'Zero data collection',
+      suggestion: 'Suggestion',
+      suggestionSub: 'Send feedback via WhatsApp',
+      developer: 'Developer',
+      all: 'All',
+      popular: 'Popular',
+      recent: 'Recently used',
+      allTools: 'All Tools',
+      startNew: 'Start New',
+      deviceTrust: 'Files stay on your device — 100% private',
+      chooseToolTitle: 'Choose a tool for your file',
+      chooseToolSub: 'Pick how you want to open',
+      noResults: 'No tools found for',
+      categories: {
+        organize: 'Organize',
+        optimize: 'Optimize',
+        edit: 'Edit & Sign',
+        'to-pdf': 'To PDF',
+        'from-pdf': 'From PDF',
+        media: 'Media & Data',
+        utilities: 'Utilities'
+      },
+      footerPrivacy: 'Privacy',
+      footerManual: 'User Manual',
+      footerSuggestion: 'Suggestion',
+      footerDeveloper: 'Contact'
+    },
+    ne: {
+      heroTitle: 'पीडीएफ र फाइल स्टुडियो',
+      quickDrop: 'तुरुन्त खोल्न कुनै पनि फाइल यहाँ राख्नुहोस्',
+      browse: 'छान्नुहोस्',
+      searchPlaceholder: 'उपकरण खोज्नुहोस्…',
+      settings: 'सेटिङ',
+      appearance: 'रूपरङ',
+      dayMode: 'दिन मोड',
+      nightMode: 'रात मोड',
+      light: 'उज्यालो',
+      dark: 'अँध्यारो',
+      language: 'भाषा (Language)',
+      languageSub: 'नेपाली / English छान्नुहोस्',
+      manual: 'प्रयोगकर्ता पुस्तिका (PDF)',
+      manualSub: 'सबै उपकरणको मार्गदर्शिका',
+      offlineTitle: 'अफलाइन प्रयोग',
+      offlineSub: 'सबै उपकरण अफलाइनमा सेभ गर्नुहोस्',
+      offlineBtn: 'सेभ गर्नुहोस्',
+      offlineSaved: 'सेभ भयो',
+      installTitle: 'एप इन्स्टल गर्नुहोस्',
+      installSub: 'होम स्क्रिनमा थप्नुहोस्',
+      installBtn: 'इन्स्टल',
+      animations: 'एनिमेसन',
+      motionOn: 'सहज गति चालु',
+      motionOff: 'कम गति मोड',
+      on: 'चालु',
+      off: 'बन्द',
+      privacy: 'गोपनीयता नीति',
+      privacySub: 'कुनै डाटा संकलन हुँदैन',
+      suggestion: 'सुझाव पठाउनुहोस्',
+      suggestionSub: 'WhatsApp बाट प्रतिक्रिया',
+      developer: 'विकासकर्ता',
+      all: 'सबै',
+      popular: 'लोकप्रिय उपकरण',
+      recent: 'भर्खरै प्रयोग गरिएको',
+      allTools: 'सबै उपकरण',
+      startNew: 'नयाँ सुरु',
+      deviceTrust: 'फाइलहरू तपाईंको डिभाइसमै सुरक्षित रहन्छन् — १००% निजी',
+      chooseToolTitle: 'फाइल खोल्ने उपकरण छान्नुहोस्',
+      chooseToolSub: 'यो फाइल कसरी प्रयोग गर्ने छान्नुहोस्',
+      noResults: 'कुनै उपकरण भेटिएन:',
+      categories: {
+        organize: 'व्यवस्थित गर्नुहोस्',
+        optimize: 'अप्टिमाइज',
+        edit: 'सम्पादन र हस्ताक्षर',
+        'to-pdf': 'PDF बनाउनुहोस्',
+        'from-pdf': 'PDF बाट',
+        media: 'मिडिया र डाटा',
+        utilities: 'उपयोगी उपकरण'
+      },
+      footerPrivacy: 'गोपनीयता',
+      footerManual: 'पुस्तिका',
+      footerSuggestion: 'सुझाव',
+      footerDeveloper: 'सम्पर्क'
+    }
+  };
+
+  function t(key) {
+    return (I18N[currentLang] && I18N[currentLang][key]) || I18N.en[key] || key;
+  }
+
+  function catLabel(cat) {
+    return I18N[currentLang]?.categories?.[cat.id] || cat.label;
+  }
+
+  const POPULAR_TOOL_IDS = [
+    'merge-pdf', 'compress-pdf', 'date-converter', 'nepal-calculator',
+    'pdf-to-docx', 'resize-image', 'write-pdf', 'protect-pdf'
+  ];
+
+  const RECENT_KEY = 'fcpro_recent_tools';
+
+  function getRecentToolIds() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]');
+      return Array.isArray(raw) ? raw.filter(id => getToolById(id)).slice(0, 6) : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function recordRecentTool(toolId) {
+    if (!toolId || !getToolById(toolId)) return;
+    try {
+      const prev = getRecentToolIds().filter(id => id !== toolId);
+      prev.unshift(toolId);
+      localStorage.setItem(RECENT_KEY, JSON.stringify(prev.slice(0, 6)));
+    } catch (_) {}
+  }
+
+  /* ---- Accessible Modal Focus Manager (Item 33) ---- */
+  let modalReturnFocus = null;
+  let activeModalEl = null;
+
+  function getFocusable(container) {
+    return Array.from(container.querySelectorAll(
+      'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    )).filter(el => el.offsetParent !== null);
+  }
+
+  function openAccessibleModal(modalEl, focusSelector) {
+    if (!modalEl) return;
+    if (!activeModalEl) modalReturnFocus = document.activeElement;
+    activeModalEl = modalEl;
+    modalEl.classList.remove('hidden');
+    requestAnimationFrame(() => {
+      const target = (focusSelector && modalEl.querySelector(focusSelector)) || getFocusable(modalEl)[0];
+      target?.focus?.();
+    });
+  }
+
+  function closeAccessibleModal(modalEl) {
+    if (!modalEl || modalEl.classList.contains('hidden')) return;
+    modalEl.classList.add('hidden');
+    if (activeModalEl === modalEl) {
+      activeModalEl = null;
+      const toRestore = modalReturnFocus;
+      modalReturnFocus = null;
+      if (toRestore && typeof toRestore.focus === 'function' && document.contains(toRestore)) {
+        toRestore.focus();
+      }
+    }
+  }
+
+  function trapModalTab(e) {
+    if (e.key !== 'Tab' || !activeModalEl || activeModalEl.classList.contains('hidden')) return;
+    const focusables = getFocusable(activeModalEl);
+    if (!focusables.length) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
 
   /* ---- Multi-Page URL Helpers (Netlify, GitHub Pages, Local HTTP & file://) ---- */
   function getBasePath() {
@@ -130,7 +329,7 @@
     } catch (_) {}
   }
 
-  /* ---- Theme, Motion & Settings ---- */
+  /* ---- Theme, Motion, Language & Settings ---- */
   function applyTheme(theme) {
     document.documentElement.setAttribute('data-theme', theme);
     try { localStorage.setItem('fcpro_theme', theme); } catch (_) {}
@@ -143,8 +342,8 @@
         ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>'
         : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
     }
-    if (lblEl) lblEl.textContent = isDark ? 'Night mode' : 'Day mode';
-    if (pillEl) pillEl.textContent = isDark ? 'Dark' : 'Light';
+    if (lblEl) lblEl.textContent = isDark ? t('nightMode') : t('dayMode');
+    if (pillEl) pillEl.textContent = isDark ? t('dark') : t('light');
   }
 
   function applyReduceMotion(reduce) {
@@ -153,8 +352,71 @@
     try { localStorage.setItem('fcpro_reduce_motion', reduce ? '1' : '0'); } catch (_) {}
     const lbl = document.getElementById('settings-motion-label');
     const pill = document.getElementById('settings-motion-pill');
-    if (lbl) lbl.textContent = reduce ? 'Reduced motion' : 'Smooth motion on';
-    if (pill) pill.textContent = reduce ? 'Off' : 'On';
+    if (lbl) lbl.textContent = reduce ? t('motionOff') : t('motionOn');
+    if (pill) pill.textContent = reduce ? t('off') : t('on');
+  }
+
+  function applyLanguage(lang) {
+    currentLang = lang === 'ne' ? 'ne' : 'en';
+    document.documentElement.lang = currentLang;
+    document.documentElement.setAttribute('data-lang', currentLang);
+    try { localStorage.setItem('fcpro_lang', currentLang); } catch (_) {}
+
+    const setText = (sel, key) => {
+      document.querySelectorAll(sel).forEach(el => { el.textContent = t(key); });
+    };
+
+    const searchEl = document.getElementById('global-search');
+    if (searchEl) searchEl.placeholder = t('searchPlaceholder');
+
+    const langBtn = document.getElementById('lang-toggle-btn');
+    if (langBtn) {
+      langBtn.textContent = currentLang === 'ne' ? 'EN' : 'नेपाली';
+      langBtn.setAttribute('aria-label', currentLang === 'ne' ? 'Switch to English' : 'नेपालीमा बदल्नुहोस्');
+    }
+    const langPill = document.getElementById('settings-lang-pill');
+    if (langPill) langPill.textContent = currentLang === 'ne' ? 'नेपाली' : 'EN';
+
+    setText('[data-i18n="heroTitle"]', 'heroTitle');
+    setText('[data-i18n="quickDrop"]', 'quickDrop');
+    setText('[data-i18n="browse"]', 'browse');
+    setText('[data-i18n="settings"]', 'settings');
+    setText('[data-i18n="appearance"]', 'appearance');
+    setText('[data-i18n="language"]', 'language');
+    setText('[data-i18n="languageSub"]', 'languageSub');
+    setText('[data-i18n="manual"]', 'manual');
+    setText('[data-i18n="manualSub"]', 'manualSub');
+    setText('[data-i18n="offlineTitle"]', 'offlineTitle');
+    setText('[data-i18n="offlineSub"]', 'offlineSub');
+    setText('[data-i18n="installTitle"]', 'installTitle');
+    setText('[data-i18n="installSub"]', 'installSub');
+    setText('[data-i18n="animations"]', 'animations');
+    setText('[data-i18n="privacy"]', 'privacy');
+    setText('[data-i18n="privacySub"]', 'privacySub');
+    setText('[data-i18n="suggestion"]', 'suggestion');
+    setText('[data-i18n="suggestionSub"]', 'suggestionSub');
+    setText('[data-i18n="developer"]', 'developer');
+    setText('[data-i18n="allTools"]', 'allTools');
+    setText('[data-i18n="startNew"]', 'startNew');
+    setText('[data-i18n="deviceTrust"]', 'deviceTrust');
+    setText('[data-i18n="footerPrivacy"]', 'footerPrivacy');
+    setText('[data-i18n="footerManual"]', 'footerManual');
+    setText('[data-i18n="footerSuggestion"]', 'footerSuggestion');
+    setText('[data-i18n="footerDeveloper"]', 'footerDeveloper');
+
+    // Refresh dynamic theme/motion labels in new language
+    applyTheme(document.documentElement.getAttribute('data-theme') || 'light');
+    applyReduceMotion(document.documentElement.getAttribute('data-reduce-motion') === 'true');
+
+    // Re-render home page tabs/sections if on home
+    if (!getPageToolId()) {
+      renderCategoryTabs();
+      renderToolDirectory(document.getElementById('global-search')?.value || '');
+    } else {
+      const tool = getToolById(getPageToolId());
+      const badgeEl = document.getElementById('ws-cat-badge');
+      if (tool && badgeEl) badgeEl.textContent = catLabel(getCategory(tool.category));
+    }
   }
 
   function closeSettings() {
@@ -164,33 +426,34 @@
 
   function openDeveloperModal() {
     closeSettings();
-    document.getElementById('developer-modal')?.classList.remove('hidden');
+    openAccessibleModal(document.getElementById('developer-modal'), '#developer-modal-close');
   }
 
   function closeDeveloperModal() {
-    document.getElementById('developer-modal')?.classList.add('hidden');
+    closeAccessibleModal(document.getElementById('developer-modal'));
   }
 
   function openPrivacyModal() {
     closeSettings();
-    document.getElementById('privacy-modal')?.classList.remove('hidden');
+    openAccessibleModal(document.getElementById('privacy-modal'), '#privacy-modal-close');
   }
 
   function closePrivacyModal() {
-    document.getElementById('privacy-modal')?.classList.add('hidden');
+    closeAccessibleModal(document.getElementById('privacy-modal'));
   }
 
   function openSuggestionModal() {
     closeSettings();
-    const modal = document.getElementById('suggestion-modal');
-    if (modal) {
-      modal.classList.remove('hidden');
-      setTimeout(() => document.getElementById('suggestion-input')?.focus(), 60);
-    }
+    openAccessibleModal(document.getElementById('suggestion-modal'), '#suggestion-input');
   }
 
   function closeSuggestionModal() {
-    document.getElementById('suggestion-modal')?.classList.add('hidden');
+    closeAccessibleModal(document.getElementById('suggestion-modal'));
+  }
+
+  function closeDropPickerModal() {
+    pendingDroppedFiles = null;
+    closeAccessibleModal(document.getElementById('drop-picker-modal'));
   }
 
   function sendSuggestionToWhatsApp() {
@@ -266,40 +529,123 @@
     global.location.href = homeUrl();
   }
 
+  /* ---- Home Page Smart File Drop Tool Picker (Item 30) ---- */
+  function getSuggestedToolsForFiles(files) {
+    if (!files?.length) return [];
+    const arr = Array.from(files);
+    if (arr.length > 1) {
+      const types = arr.map(detectFileType);
+      if (types.every(isImageType)) return ['images-to-pdf', 'image-converter', 'ocr-text', 'zip-utility'];
+      if (types.every(x => x === 'pdf')) return ['merge-pdf', 'compress-pdf', 'watermark-pdf', 'compare-pdf', 'zip-utility'];
+      if (types.every(x => x === 'pdf' || isImageType(x))) return ['merge-pdf', 'zip-utility'];
+      return ['zip-utility'];
+    }
+    const ft = detectFileType(arr[0]);
+    if (ft === 'pdf') return ['compress-pdf', 'organize-pdf', 'edit-pdf', 'sign-pdf', 'split-pdf', 'pdf-to-docx', 'protect-pdf', 'fill-pdf', 'watermark-pdf', 'pdf-to-images', 'ocr-text'];
+    if (isImageType(ft)) return ['resize-image', 'image-compressor', 'background-remover', 'image-converter', 'images-to-pdf', 'ocr-text', 'qr-studio'];
+    if (ft === 'docx') return ['docx-to-pdf', 'write-pdf', 'nepali-unicode'];
+    if (ft === 'xlsx') return ['excel-to-pdf', 'data-converter'];
+    if (ft === 'csv' || ft === 'json') return ['data-converter', 'excel-to-pdf'];
+    if (ft === 'md' || ft === 'html') return ['markdown-converter', 'text-to-pdf', 'write-pdf'];
+    if (ft === 'text') return ['text-to-pdf', 'write-pdf', 'nepali-unicode'];
+    if (ft === 'zip') return ['zip-utility'];
+    return ['zip-utility'];
+  }
+
+  function showDropToolPicker(files) {
+    const arr = Array.from(files || []);
+    if (!arr.length) return;
+    const candidates = getSuggestedToolsForFiles(arr).map(getToolById).filter(Boolean);
+    if (candidates.length <= 1) {
+      return navigateToTool(candidates[0]?.id || 'zip-utility', arr);
+    }
+
+    let modal = document.getElementById('drop-picker-modal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'drop-picker-modal';
+      modal.className = 'modal-backdrop hidden';
+      modal.setAttribute('role', 'dialog');
+      modal.setAttribute('aria-modal', 'true');
+      modal.setAttribute('aria-labelledby', 'drop-picker-title');
+      modal.innerHTML = `
+        <div class="modal-box drop-picker-box">
+          <header class="modal-header">
+            <h2 id="drop-picker-title" style="font-size:1.05rem;font-weight:800;"></h2>
+            <button type="button" class="dev-close-btn" id="drop-picker-close" aria-label="Close">✕</button>
+          </header>
+          <div class="modal-body" id="drop-picker-body"></div>
+        </div>
+      `;
+      document.body.appendChild(modal);
+      modal.querySelector('#drop-picker-close').addEventListener('click', closeDropPickerModal);
+      modal.addEventListener('click', e => { if (e.target.id === 'drop-picker-modal') closeDropPickerModal(); });
+    }
+
+    pendingDroppedFiles = arr;
+    const fileLabel = arr.length === 1 ? arr[0].name : `${arr.length} files (${arr[0].name}…)`;
+    modal.querySelector('#drop-picker-title').textContent = t('chooseToolTitle');
+    const body = modal.querySelector('#drop-picker-body');
+    body.innerHTML = `
+      <p class="drop-picker-sub">${escapeHtml(t('chooseToolSub'))} <strong>${escapeHtml(fileLabel)}</strong></p>
+      <div class="drop-picker-grid">
+        ${candidates.map(tool => `
+          <button type="button" class="drop-picker-item cat-${tool.category}" data-pick-tool="${tool.id}">
+            <span class="drop-picker-icon" style="background:${getCategory(tool.category).grad};">${ICONS[tool.icon] || ICONS.organize}</span>
+            <span class="drop-picker-meta">
+              <span class="drop-picker-name">${escapeHtml(tool.title)}</span>
+              <span class="drop-picker-desc">${escapeHtml(tool.desc)}</span>
+            </span>
+          </button>
+        `).join('')}
+      </div>
+    `;
+    body.querySelectorAll('[data-pick-tool]').forEach(btn => btn.addEventListener('click', () => {
+      const id = btn.dataset.pickTool;
+      const toSend = pendingDroppedFiles || arr;
+      closeDropPickerModal();
+      navigateToTool(id, toSend);
+    }));
+    openAccessibleModal(modal, '[data-pick-tool]');
+  }
+
   function routeSmartFiles(files) {
     if (!files?.length) return;
-    if (files.length > 1) {
-      const types = files.map(detectFileType);
-      if (types.every(isImageType)) return navigateToTool('images-to-pdf', files);
-      if (types.every(t => t === 'pdf' || isImageType(t))) return navigateToTool('merge-pdf', files);
-      return navigateToTool('zip-utility', files);
+    if (!getPageToolId()) {
+      return showDropToolPicker(files);
     }
-    const t = detectFileType(files[0]);
-    if (t === 'pdf') return navigateToTool('organize-pdf', files);
-    if (isImageType(t)) return navigateToTool('image-converter', files);
-    if (t === 'docx') return navigateToTool('docx-to-pdf', files);
-    if (t === 'xlsx') return navigateToTool('excel-to-pdf', files);
-    if (t === 'csv' || t === 'json') return navigateToTool('data-converter', files);
-    if (t === 'md' || t === 'html') return navigateToTool('markdown-converter', files);
-    if (t === 'zip') return navigateToTool('zip-utility', files);
-    if (t === 'text') return navigateToTool('text-to-pdf', files);
-    return navigateToTool('zip-utility', files);
+    const suggested = getSuggestedToolsForFiles(files);
+    return navigateToTool(suggested[0] || 'zip-utility', files);
   }
 
   /* ---- Home Directory ---- */
+  function renderCardHtml(tool, idx) {
+    return `
+      <a class="tool-card cat-${tool.category} reveal-el is-visible" style="--stagger:${idx % 4};" href="${toolUrl(tool.id)}" data-tool-id="${tool.id}">
+        <div class="tool-card-top">
+          <div class="tool-icon">${ICONS[tool.icon] || ICONS.organize}</div>
+          ${tool.badge ? `<span class="tool-badge">${escapeHtml(tool.badge)}</span>` : ''}
+        </div>
+        <div class="tool-title">${escapeHtml(tool.title)}</div>
+        <div class="tool-desc">${escapeHtml(tool.desc)}</div>
+        <div class="tool-formats">${tool.formats.map(f => `<span class="fmt-chip">${escapeHtml(f)}</span>`).join('')}</div>
+      </a>
+    `;
+  }
+
   function renderCategoryTabs() {
     const wrap = document.getElementById('category-tabs');
     if (!wrap) return;
     wrap.innerHTML = [
-      `<button type="button" class="cat-tab ${activeCategory === 'all' ? 'active' : ''}" data-cat="all">All</button>`,
+      `<button type="button" class="cat-tab ${activeCategory === 'all' ? 'active' : ''}" data-cat="all">${escapeHtml(t('all'))}</button>`,
       ...CATEGORIES.map(c =>
-        `<button type="button" class="cat-tab ${activeCategory === c.id ? 'active' : ''}" data-cat="${c.id}"><span class="dot" style="background:${c.color};"></span>${escapeHtml(c.label)}</button>`
+        `<button type="button" class="cat-tab ${activeCategory === c.id ? 'active' : ''}" data-cat="${c.id}"><span class="dot" style="background:${c.color};"></span>${escapeHtml(catLabel(c))}</button>`
       )
     ].join('');
     wrap.querySelectorAll('.cat-tab').forEach(btn => btn.addEventListener('click', () => {
       activeCategory = btn.dataset.cat;
       renderCategoryTabs();
-      renderToolDirectory();
+      renderToolDirectory(document.getElementById('global-search')?.value || '');
     }));
   }
 
@@ -312,33 +658,56 @@
     let totalRendered = 0;
     const htmlParts = [];
 
+    // Popular & Recently Used quick rows when browsing All with no search query (Item 26)
+    if (!q && activeCategory === 'all') {
+      const recentTools = getRecentToolIds().map(getToolById).filter(Boolean);
+      if (recentTools.length) {
+        htmlParts.push(`
+          <section class="tool-section quick-shelf" id="recent-tools-section">
+            <div class="tool-section-header">
+              <span class="section-pill" style="background:linear-gradient(135deg,#0d9488,#06b6d4);"></span>
+              <h2 class="tool-section-title">${escapeHtml(t('recent'))}</h2>
+            </div>
+            <div class="tools-grid">
+              ${recentTools.map((tool, idx) => renderCardHtml(tool, idx)).join('')}
+            </div>
+          </section>
+        `);
+      }
+
+      const popularTools = POPULAR_TOOL_IDS.map(getToolById).filter(Boolean);
+      if (popularTools.length) {
+        htmlParts.push(`
+          <section class="tool-section quick-shelf" id="popular-tools-section">
+            <div class="tool-section-header">
+              <span class="section-pill" style="background:linear-gradient(135deg,#ff4757,#f59e0b);"></span>
+              <h2 class="tool-section-title">${escapeHtml(t('popular'))}</h2>
+            </div>
+            <div class="tools-grid">
+              ${popularTools.map((tool, idx) => renderCardHtml(tool, idx)).join('')}
+            </div>
+          </section>
+        `);
+      }
+    }
+
     for (const cat of catsToShow) {
-      const catTools = TOOLS.filter(t => {
-        if (t.category !== cat.id) return false;
+      const catTools = TOOLS.filter(tool => {
+        if (tool.category !== cat.id) return false;
         if (!q) return true;
-        return `${t.title} ${t.desc} ${t.keywords} ${t.formats.join(' ')}`.toLowerCase().includes(q);
+        return `${tool.title} ${tool.desc} ${tool.keywords} ${tool.formats.join(' ')}`.toLowerCase().includes(q);
       });
       if (!catTools.length) continue;
       totalRendered += catTools.length;
 
       htmlParts.push(`
         <section class="tool-section">
-          <div class="tool-section-header reveal-el" style="--stagger:0;">
+          <div class="tool-section-header reveal-el is-visible" style="--stagger:0;">
             <span class="section-pill" style="background:${cat.grad};"></span>
-            <h2 class="tool-section-title">${escapeHtml(cat.label)}</h2>
+            <h2 class="tool-section-title">${escapeHtml(catLabel(cat))}</h2>
           </div>
           <div class="tools-grid">
-            ${catTools.map((t, idx) => `
-              <a class="tool-card cat-${t.category} reveal-el" style="--stagger:${idx % 4};" href="${toolUrl(t.id)}" data-tool-id="${t.id}">
-                <div class="tool-card-top">
-                  <div class="tool-icon">${ICONS[t.icon] || ICONS.organize}</div>
-                  ${t.badge ? `<span class="tool-badge">${escapeHtml(t.badge)}</span>` : ''}
-                </div>
-                <div class="tool-title">${escapeHtml(t.title)}</div>
-                <div class="tool-desc">${escapeHtml(t.desc)}</div>
-                <div class="tool-formats">${t.formats.map(f => `<span class="fmt-chip">${escapeHtml(f)}</span>`).join('')}</div>
-              </a>
-            `).join('')}
+            ${catTools.map((tool, idx) => renderCardHtml(tool, idx)).join('')}
           </div>
         </section>
       `);
@@ -346,7 +715,7 @@
 
     container.innerHTML = totalRendered
       ? htmlParts.join('')
-      : `<div style="text-align:center;padding:56px 20px;color:var(--text-tertiary);">No tools found for "${escapeHtml(filterText)}"</div>`;
+      : `<div style="text-align:center;padding:56px 20px;color:var(--text-tertiary);">${escapeHtml(t('noResults'))} "${escapeHtml(filterText)}"</div>`;
 
     observeReveals(container);
   }
@@ -357,6 +726,7 @@
     if (!tool) return;
 
     activeToolId = toolId;
+    recordRecentTool(toolId);
 
     const wsView = document.getElementById('workspace-view');
     if (wsView) {
@@ -374,7 +744,7 @@
 
     const badgeEl = document.getElementById('ws-cat-badge');
     if (badgeEl) {
-      badgeEl.textContent = getCategory(tool.category).label;
+      badgeEl.textContent = catLabel(getCategory(tool.category));
       badgeEl.className = 'tool-badge';
     }
 
@@ -411,14 +781,14 @@
         if (isHome) renderToolDirectory('');
         return;
       }
-      const matches = TOOLS.filter(t => `${t.title} ${t.desc} ${t.keywords} ${t.formats.join(' ')}`.toLowerCase().includes(q)).slice(0, 8);
+      const matches = TOOLS.filter(tool => `${tool.title} ${tool.desc} ${tool.keywords} ${tool.formats.join(' ')}`.toLowerCase().includes(q)).slice(0, 8);
       if (isHome) renderToolDirectory(q);
-      dd.innerHTML = matches.length ? matches.map(t => `
-        <a class="search-item" href="${toolUrl(t.id)}" data-pick="${t.id}">
-          <span class="search-item-icon" style="background:${getCategory(t.category).grad};">${ICONS[t.icon]}</span>
+      dd.innerHTML = matches.length ? matches.map(tool => `
+        <a class="search-item" href="${toolUrl(tool.id)}" data-pick="${tool.id}">
+          <span class="search-item-icon" style="background:${getCategory(tool.category).grad};">${ICONS[tool.icon]}</span>
           <span class="search-item-meta">
-            <div class="search-item-name">${escapeHtml(t.title)}</div>
-            <div class="search-item-desc">${escapeHtml(t.desc)}</div>
+            <div class="search-item-name">${escapeHtml(tool.title)}</div>
+            <div class="search-item-desc">${escapeHtml(tool.desc)}</div>
           </span>
         </a>
       `).join('') : `<div style="padding:12px;font-size:0.84rem;color:var(--text-tertiary);">No matches</div>`;
@@ -430,11 +800,20 @@
     document.addEventListener('click', e => { if (!e.target.closest('.header-search-wrap')) dd.classList.add('hidden'); });
   }
 
-  /* ---- Keyboard Shortcuts ---- */
+  /* ---- Keyboard Shortcuts (Item 8 + Item 33) ---- */
+  function isEditableTarget(target) {
+    if (!target || target.nodeType !== 1) return false;
+    const tag = target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+    if (target.isContentEditable) return true;
+    return Boolean(target.closest?.('[contenteditable="true"], [contenteditable=""]'));
+  }
+
   function setupShortcuts() {
     document.addEventListener('keydown', (e) => {
-      const tag = e.target.tagName;
-      const inField = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+      trapModalTab(e);
+
+      const inField = isEditableTarget(e.target);
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); const s = document.getElementById('global-search'); s?.focus(); s?.select(); return; }
       if (!inField && e.key === '/') { e.preventDefault(); document.getElementById('global-search')?.focus(); return; }
       if (e.key === 'Escape') {
@@ -443,6 +822,7 @@
         closeDeveloperModal();
         closePrivacyModal();
         closeSuggestionModal();
+        closeDropPickerModal();
         if (FCPro.ui?.closePreviewModal) FCPro.ui.closePreviewModal();
         return;
       }
@@ -478,26 +858,88 @@
     });
   }
 
-  /* ---- Settings Menu, Privacy, Suggestion & Developer Modals ---- */
+  /* ---- Offline Download & PWA Install (Items 37 & 42) ---- */
+  function setupOfflineAndPwa() {
+    const offlineBtn = document.getElementById('settings-offline-btn');
+    const offlinePill = document.getElementById('settings-offline-pill');
+
+    if (offlineBtn) {
+      offlineBtn.addEventListener('click', async () => {
+        if (!('serviceWorker' in navigator)) {
+          showToast('Offline saving requires a modern browser over HTTPS.', 'warning', 3000);
+          return;
+        }
+        try {
+          if (offlinePill) offlinePill.textContent = '…';
+          const reg = await navigator.serviceWorker.ready;
+          const sw = reg.active || navigator.serviceWorker.controller;
+          if (!sw) {
+            showToast('Offline worker is starting — try again in a second.', 'info', 2500);
+            if (offlinePill) offlinePill.textContent = t('offlineBtn');
+            return;
+          }
+          const ch = new MessageChannel();
+          ch.port1.onmessage = (ev) => {
+            if (ev.data?.type === 'offline-saved') {
+              if (offlinePill) offlinePill.textContent = t('offlineSaved');
+              showToast('All tools & libraries saved for offline use!', 'success', 3200);
+            }
+          };
+          sw.postMessage({ type: 'save-all-offline' }, [ch.port2]);
+          showToast('Downloading tools for offline use…', 'info', 2500);
+        } catch (_) {
+          if (offlinePill) offlinePill.textContent = t('offlineBtn');
+          showToast('Could not save offline cache right now.', 'error', 2600);
+        }
+      });
+    }
+
+    const installBtn = document.getElementById('settings-install-btn');
+    global.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      installBtn?.classList.remove('hidden');
+    });
+    global.addEventListener('appinstalled', () => {
+      deferredInstallPrompt = null;
+      installBtn?.classList.add('hidden');
+      showToast('Toolkit Pro installed!', 'success', 2600);
+    });
+    installBtn?.addEventListener('click', async () => {
+      if (!deferredInstallPrompt) return;
+      deferredInstallPrompt.prompt();
+      try { await deferredInstallPrompt.userChoice; } catch (_) {}
+      deferredInstallPrompt = null;
+      installBtn.classList.add('hidden');
+      closeSettings();
+    });
+  }
+
+  /* ---- Settings Menu, Footer, Privacy, Suggestion & Developer Modals ---- */
   function setupSettingsMenu() {
     const btn = document.getElementById('settings-btn');
     const pop = document.getElementById('settings-popover');
-    if (!btn || !pop) return;
 
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const willOpen = pop.classList.contains('hidden');
-      pop.classList.toggle('hidden', !willOpen);
-      btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
-    });
+    if (btn && pop) {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const willOpen = pop.classList.contains('hidden');
+        pop.classList.toggle('hidden', !willOpen);
+        btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      });
 
-    document.addEventListener('click', (e) => {
-      if (!e.target.closest('#settings-wrap')) closeSettings();
-    });
+      document.addEventListener('click', (e) => {
+        if (!e.target.closest('#settings-wrap')) closeSettings();
+      });
+    }
 
     document.getElementById('settings-theme-toggle')?.addEventListener('click', () => {
       applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
     });
+
+    const toggleLang = () => applyLanguage(currentLang === 'ne' ? 'en' : 'ne');
+    document.getElementById('lang-toggle-btn')?.addEventListener('click', toggleLang);
+    document.getElementById('settings-lang-toggle')?.addEventListener('click', toggleLang);
 
     document.getElementById('settings-motion-toggle')?.addEventListener('click', () => {
       const reduced = document.documentElement.getAttribute('data-reduce-motion') === 'true';
@@ -509,12 +951,14 @@
     });
 
     document.getElementById('open-privacy-btn')?.addEventListener('click', openPrivacyModal);
+    document.getElementById('footer-privacy-btn')?.addEventListener('click', openPrivacyModal);
     document.getElementById('privacy-modal-close')?.addEventListener('click', closePrivacyModal);
     document.getElementById('privacy-modal')?.addEventListener('click', (e) => {
       if (e.target.id === 'privacy-modal') closePrivacyModal();
     });
 
     document.getElementById('open-suggestion-btn')?.addEventListener('click', openSuggestionModal);
+    document.getElementById('footer-suggestion-btn')?.addEventListener('click', openSuggestionModal);
     document.getElementById('suggestion-modal-close')?.addEventListener('click', closeSuggestionModal);
     document.getElementById('suggestion-modal')?.addEventListener('click', (e) => {
       if (e.target.id === 'suggestion-modal') closeSuggestionModal();
@@ -528,6 +972,7 @@
     });
 
     document.getElementById('open-developer-btn')?.addEventListener('click', openDeveloperModal);
+    document.getElementById('footer-developer-btn')?.addEventListener('click', openDeveloperModal);
     document.getElementById('developer-modal-close')?.addEventListener('click', closeDeveloperModal);
     document.getElementById('developer-modal')?.addEventListener('click', (e) => {
       if (e.target.id === 'developer-modal') closeDeveloperModal();
@@ -537,6 +982,11 @@
   async function startNewTool() {
     const toolId = activeToolId || getPageToolId();
     if (!toolId || !getToolById(toolId)) return;
+
+    // Ask before discarding unsaved work in Write PDF (Item 7)
+    if (toolId === 'write-pdf' && typeof FCPro._writerGuard === 'function') {
+      if (!FCPro._writerGuard('start a new blank document')) return;
+    }
 
     if (typeof activeCleanup === 'function') {
       try { activeCleanup(); } catch (_) {}
@@ -560,13 +1010,17 @@
   async function init() {
     let savedTheme = 'light';
     let savedReduce = false;
+    let savedLang = 'en';
     try {
       savedTheme = localStorage.getItem('fcpro_theme') || (global.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
       savedReduce = localStorage.getItem('fcpro_reduce_motion') === '1';
+      savedLang = localStorage.getItem('fcpro_lang') || 'en';
     } catch (_) {}
+    currentLang = savedLang === 'ne' ? 'ne' : 'en';
     applyTheme(savedTheme);
     applyReduceMotion(savedReduce);
     setupSettingsMenu();
+    setupOfflineAndPwa();
 
     // Ensure home links work cleanly under file:// too
     const brandHome = document.getElementById('brand-home');
@@ -576,7 +1030,7 @@
     document.getElementById('ws-start-new')?.addEventListener('click', () => { startNewTool(); });
 
     const pdfjsLib = global['pdfjs-dist/build/pdf'];
-    if (pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    if (pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
 
     document.getElementById('preview-modal-close')?.addEventListener('click', () => FCPro.ui?.closePreviewModal());
     document.getElementById('preview-modal')?.addEventListener('click', e => {
@@ -603,20 +1057,33 @@
       renderCategoryTabs();
       renderToolDirectory();
     }
+
+    // Apply language translations across header, settings, footer & directory
+    applyLanguage(currentLang);
   }
 
-  // Offline support (not available when the site is opened as a local file)
+  // Gradual offline support: registers SW without eagerly downloading >1MB of unused libraries on first visit (Item 37)
   const siteRoot = document.currentScript?.src ? new URL('../', document.currentScript.src).href : null;
   if (siteRoot && 'serviceWorker' in navigator && global.isSecureContext && /^https?:$/.test(global.location.protocol)) {
     global.addEventListener('load', async () => {
       try {
         await navigator.serviceWorker.register(`${siteRoot}sw.js`);
-        const ready = await navigator.serviceWorker.ready;
-        if (!navigator.connection?.saveData) ready.active?.postMessage('save-libraries');
       } catch (_) {}
     });
   }
 
-  FCPro.app = { openTool: navigateToTool, goHome, startNew: startNewTool, routeSmartFiles, toolUrl, homeUrl };
+  FCPro.app = {
+    openTool: navigateToTool,
+    goHome,
+    startNew: startNewTool,
+    routeSmartFiles,
+    showDropToolPicker,
+    toolUrl,
+    homeUrl,
+    setLanguage: applyLanguage,
+    getLanguage: () => currentLang,
+    openModal: openAccessibleModal,
+    closeModal: closeAccessibleModal
+  };
   document.addEventListener('DOMContentLoaded', init);
 })(window);

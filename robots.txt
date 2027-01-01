@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://roshankoirala1999.github.io/toolkitnp/sitemap.xml

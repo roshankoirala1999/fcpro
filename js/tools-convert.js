@@ -13,7 +13,7 @@
 
   const FCPro = (global.FCPro = global.FCPro || {});
   const {
-    escapeHtml, formatBytes, detectFileType, isImageType, downloadBlob,
+    escapeHtml, sanitizeHtml, formatBytes, detectFileType, isImageType, downloadBlob,
     trackUrl, showToast, getBaseName, yieldToUI
   } = FCPro.utils;
   const conv = FCPro.converters;
@@ -73,7 +73,7 @@
           const r = await global.mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() });
           const pv = main.querySelector('#docx-preview');
           if (pv) {
-            pv.innerHTML = r.value || '<p style="color:var(--text-tertiary);">Empty document</p>';
+            pv.innerHTML = r.value ? sanitizeHtml(r.value) : '<p style="color:var(--text-tertiary);">Empty document</p>';
             const txt = (pv.textContent || '').trim();
             const wc = txt ? txt.split(/\s+/).length : 0;
             const wb = main.querySelector('#dx-words');
@@ -152,10 +152,15 @@
       panel.querySelector('#xl-run').disabled = false;
 
       try {
-        if (global.XLSX) {
+        const fext = (file.name.split('.').pop() || '').toLowerCase();
+        if (fext === 'csv' || fext === 'tsv') {
+          const parsed = await conv.parseDataInput(file, fext);
+          currentRows = parsed.rows || [];
+          renderTable();
+        } else if (global.XLSX) {
           const wb = global.XLSX.read(await file.arrayBuffer(), { type: 'array' });
           const selectSheet = (name) => {
-            currentRows = global.XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: '' });
+            currentRows = global.XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: '', raw: false });
             renderTable();
           };
           const tabs = main.querySelector('#xl-tabs');
@@ -282,8 +287,8 @@
         pv.innerHTML = '<span style="color:var(--text-tertiary);font-size:0.84rem;">Preview appears as you type…</span>';
         return;
       }
-      if (mode === 'md' && global.marked) pv.innerHTML = global.marked.parse(raw);
-      else if (mode === 'html') pv.innerHTML = raw;
+      if (mode === 'md' && global.marked) pv.innerHTML = sanitizeHtml(global.marked.parse(raw));
+      else if (mode === 'html') pv.innerHTML = sanitizeHtml(raw);
       else if (mode === 'code') pv.innerHTML = `<pre style="margin:0;">${escapeHtml(raw)}</pre>`;
       else pv.innerHTML = `<div style="white-space:pre-wrap;">${escapeHtml(raw)}</div>`;
     };
@@ -917,7 +922,7 @@
       const mins = Math.max(1, Math.ceil(wc / 200));
       main.querySelector('#mk-stats').textContent = wc ? `${wc}w · ~${mins}m` : '0 words';
       lastOut = conv.convertMarkup(raw, panel.querySelector('#mk-from').value, panel.querySelector('#mk-to').value);
-      pv.innerHTML = raw.trim() ? (lastOut.rendered || `<div style="white-space:pre-wrap;">${escapeHtml(lastOut.text)}</div>`) : '<span style="color:var(--text-tertiary);font-size:0.84rem;">Live preview…</span>';
+      pv.innerHTML = raw.trim() ? (lastOut.rendered ? sanitizeHtml(lastOut.rendered) : `<div style="white-space:pre-wrap;">${escapeHtml(lastOut.text)}</div>`) : '<span style="color:var(--text-tertiary);font-size:0.84rem;">Live preview…</span>';
       cd.value = lastOut.text || '';
       pv.classList.toggle('hidden', previewTab !== 'render');
       cd.classList.toggle('hidden', previewTab !== 'code');
