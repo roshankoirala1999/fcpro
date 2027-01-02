@@ -76,7 +76,16 @@ function spyOnDirect() {
   };
 }
 
-const directOpen = page => page.waitForFunction(() => window.peers.some(p => p.connectionState === 'connected'), null, { timeout: 20000 });
+/** Waits for a direct connection, and explains what was tried when there is none. */
+async function directOpen(page) {
+  await page.waitForFunction(() => window.peers.some(p => p.connectionState === 'connected'), null, { timeout: 10000 }).catch(async () => {
+    const tried = await page.evaluate(() => Promise.all(window.peers.map(async p => ({
+      state: `${p.signalingState} ${p.iceGatheringState} ${p.iceConnectionState} ${p.connectionState}`,
+      stats: [...(await p.getStats()).values()].filter(s => /candidate/.test(s.type)).map(s => [s.type, s.address, s.port, s.protocol, s.candidateType, s.state, s.requestsSent, s.responsesReceived].filter(v => v !== undefined).join(' '))
+    }))));
+    throw new Error(`no direct connection: ${JSON.stringify(tried.slice(0, 2), null, 1)}`);
+  });
+}
 
 test('byte ranges: what is new, and what is missing', () => {
   const window = {};
