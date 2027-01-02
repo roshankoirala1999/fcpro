@@ -25,7 +25,7 @@
   const RELAY_AFTER = 5000;            // wait this long for a direct connection
   const STALL = 5000;
   const READ_BLOCK = 4 * 1024 * 1024;
-  const ICE = { iceServers: [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.cloudflare.com:53'] }] };
+  const ICE = { iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }] }; // not port 53: with it, Chromium never connects
   const TOKEN = /^[\w-]{22}$/;
 
   const utf8 = new TextEncoder(), fromUtf8 = new TextDecoder();

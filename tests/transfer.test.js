@@ -84,16 +84,7 @@ async function directOpen(page, other) {
       stats: [...(await p.getStats()).values()].filter(s => /candidate/.test(s.type)).map(s => [s.type, s.address, s.port, s.protocol, s.candidateType, s.state, s.requestsSent, s.responsesReceived, s.requestsReceived, s.responsesSent, s.nominated].filter(v => v !== undefined).join(' '))
     }))));
     const tried = [(await look(page))[0], (await look(other))[0]];
-    // Can any program here reach this machine by its own network address?
-    const ip = Object.values(require('os').networkInterfaces()).flat().find(a => a.family === 'IPv4' && !a.internal)?.address;
-    const socket = require('dgram').createSocket('udp4');
-    const reaches = await new Promise(done => {
-      socket.once('message', () => done(true));
-      socket.bind(0, ip, () => socket.send('x', socket.address().port, ip));
-      setTimeout(() => done(false), 1000);
-    });
-    socket.close();
-    throw new Error(`no direct connection (UDP to own address works: ${reaches}): ${JSON.stringify(tried, null, 1)}`);
+    throw new Error(`no direct connection: ${JSON.stringify(tried, null, 1)}`);
   });
 }
 
