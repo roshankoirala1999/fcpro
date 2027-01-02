@@ -77,12 +77,13 @@ function spyOnDirect() {
 }
 
 /** Waits for a direct connection, and explains what was tried when there is none. */
-async function directOpen(page) {
+async function directOpen(page, other) {
   await page.waitForFunction(() => window.peers.some(p => p.connectionState === 'connected'), null, { timeout: 10000 }).catch(async () => {
-    const tried = await page.evaluate(() => Promise.all(window.peers.map(async p => ({
+    const look = p => p.evaluate(() => Promise.all(window.peers.map(async p => ({
       state: `${p.signalingState} ${p.iceGatheringState} ${p.iceConnectionState} ${p.connectionState}`,
-      stats: [...(await p.getStats()).values()].filter(s => /candidate/.test(s.type)).map(s => [s.type, s.address, s.port, s.protocol, s.candidateType, s.state, s.requestsSent, s.responsesReceived].filter(v => v !== undefined).join(' '))
+      stats: [...(await p.getStats()).values()].filter(s => /candidate/.test(s.type)).map(s => [s.type, s.address, s.port, s.protocol, s.candidateType, s.state, s.requestsSent, s.responsesReceived, s.requestsReceived, s.responsesSent, s.nominated].filter(v => v !== undefined).join(' '))
     }))));
+    const tried = [(await look(page))[0], (await look(other))[0]];
     // Can any program here reach this machine by its own network address?
     const ip = Object.values(require('os').networkInterfaces()).flat().find(a => a.family === 'IPv4' && !a.internal)?.address;
     const socket = require('dgram').createSocket('udp4');
@@ -92,7 +93,7 @@ async function directOpen(page) {
       setTimeout(() => done(false), 1000);
     });
     socket.close();
-    throw new Error(`no direct connection (UDP to own address works: ${reaches}): ${JSON.stringify(tried.slice(0, 2), null, 1)}`);
+    throw new Error(`no direct connection (UDP to own address works: ${reaches}): ${JSON.stringify(tried, null, 1)}`);
   });
 }
 
@@ -120,9 +121,9 @@ test('files go directly to the other browser and arrive unchanged', async () => 
     { name: 'फोटो.jpg', mimeType: 'image/jpeg', buffer: randomBytes(12345) }
   ];
   const a = await share(files, spyOnDirect);
-  const b = await openLink(a.link);
+  const b = await openLink(a.link, spyOnDirect);
   await a.page.waitForFunction(() => document.querySelector('#ft-devices')?.textContent.includes('Connected'));
-  await directOpen(a.page);
+  await directOpen(a.page, b.page);
   assert.match(await b.page.innerText('#ft-list'), /3 files[\s\S]*video\.mp4[\s\S]*फोटो\.jpg/);
   await b.page.click('#ft-start');
   const got = await saved(b.page, 3);
@@ -162,9 +163,9 @@ test('a broken connection continues where it stopped', async () => {
   // Cut every direct connection, and the socket, once about 10 MB have been sent
   const a = await share([file], spyOnDirect);
   await a.page.evaluate(() => { window.cutAfter = 10e6; });
-  const b = await openLink(a.link);
+  const b = await openLink(a.link, spyOnDirect);
   await a.page.waitForFunction(() => document.querySelector('#ft-devices')?.textContent.includes('Connected'));
-  await directOpen(a.page);
+  await directOpen(a.page, b.page);
   await b.page.click('#ft-start');
   assert.equal((await saved(b.page, 1))[0].sha, sha(file.buffer));
   assert.equal(await a.page.evaluate(() => window.cut), true);
