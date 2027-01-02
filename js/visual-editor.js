@@ -434,7 +434,8 @@
       onPageChange,
       onAnnotationsChange,
       onSelectionChange,
-      onToolChange
+      onToolChange,
+      onTextChange
     } = options;
 
     const state = {
@@ -467,6 +468,7 @@
       rotatingAngle: null,
       draftAnnot: null,
       ripple: null,
+      edits: {},
       history: createHistoryStack(60)
     };
 
@@ -683,7 +685,7 @@
     }
 
     function commitHistory() {
-      state.history.push(state.annotations);
+      state.history.push({ annotations: state.annotations, edits: state.edits });
       notifyLayers();
     }
 
@@ -710,7 +712,31 @@
         snapGuides: state.snapGuides,
         rotatingAngle: state.rotatingAngle
       });
+      text?.outline(ovCtx, w);
       positionFloatBar();
+    }
+
+    /* The page itself. Drawn at the screen's own sharpness, then swapped in, so edits never flicker. */
+    let painting = null, paintAgain = false;
+    function paintBase() {
+      if (painting) { paintAgain = true; return painting; }
+      painting = (async () => {
+        do {
+          paintAgain = false;
+          const number = state.currentPage, page = await state.pdfDoc.getPage(number), size = page.getViewport({ scale: state.zoom });
+          const sharp = Math.max(1, Math.min(2.5, global.devicePixelRatio || 1, Math.sqrt(2.4e7 / (size.width * size.height)))), k = state.zoom * sharp;
+          const viewport = page.getViewport({ scale: k }), buffer = document.createElement('canvas');
+          buffer.width = Math.round(viewport.width); buffer.height = Math.round(viewport.height);
+          const ctx = buffer.getContext('2d', { willReadFrequently: Boolean(text?.active()) });
+          const draw = async () => { ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, buffer.width, buffer.height); await page.render({ canvasContext: ctx, viewport }).promise; };
+          if (text) await text.draw(page, number, draw, ctx, k); else await draw();
+          if (paintAgain || number !== state.currentPage) { paintAgain = true; continue; }
+          baseCanvas.width = buffer.width; baseCanvas.height = buffer.height;
+          baseCanvas.style.width = `${Math.round(size.width)}px`; baseCanvas.style.height = `${Math.round(size.height)}px`;
+          baseCtx.drawImage(buffer, 0, 0);
+        } while (paintAgain);
+      })().finally(() => { painting = null; });
+      return painting;
     }
 
     async function renderCurrentPage(direction = 0) {
@@ -720,13 +746,10 @@
       const viewport = page.getViewport({ scale: state.zoom });
       const w = Math.round(viewport.width);
       const h = Math.round(viewport.height);
-      baseCanvas.width = w;
-      baseCanvas.height = h;
+      await text?.beforePage();
+      await paintBase(page);
       overlayCanvas.width = w;
       overlayCanvas.height = h;
-      baseCtx.fillStyle = '#FFFFFF';
-      baseCtx.fillRect(0, 0, w, h);
-      await page.render({ canvasContext: baseCtx, viewport }).promise;
 
       for (const a of getPageAnnots()) {
         if (a.type === 'image' && a.dataUrl) {
@@ -742,6 +765,7 @@
       }
       onPageChange?.(state.currentPage, state.totalPages, state.zoom);
       notifyLayers();
+      await text?.afterPage();
     }
 
     function getCanvasPx(e) {
@@ -837,6 +861,7 @@
       if (state.editingId) commitInlineEdit();
       e.preventDefault();
       const pt = getCanvasPx(e);
+      if (text?.press(pt, e)) return;
 
       if (state.tool === 'select') {
         const hh = hitHandle(pt);
@@ -908,6 +933,7 @@
       const w = overlayCanvas.width, h = overlayCanvas.height;
 
       if (!state.dragMode) {
+        if (text?.hover(pt, e)) return;
         if (state.tool === 'select') {
           const hh = hitHandle(pt);
           if (hh) overlayCanvas.style.cursor = hh.handle.cursor;
@@ -1167,28 +1193,40 @@
     stageWrap?.addEventListener('scroll', positionFloatBar, { passive: true });
     stageWrap?.addEventListener('wheel', onStageWheel, { passive: false });
 
+    // Editing the PDF's own text (Edit PDF only)
+    const text = FCPro.textEditor?.create({
+      state, stackEl, baseCanvas, overlayCanvas, paintBase, redrawOverlay, commitHistory,
+      setTool: tool => api.setTool(tool),
+      notify: info => onTextChange?.(info)
+    }) || null;
+
     const api = {
       state,
       async init() {
         state.pdfDoc = await FCPro.pdfEngine.loadPdfJsDoc(file);
         state.totalPages = state.pdfDoc.numPages;
         state.currentPage = 1;
-        state.history.reset(state.annotations);
+        state.history.reset({ annotations: state.annotations, edits: state.edits });
         await renderCurrentPage(0);
       },
+      text,
+      paintBase,
       setTool(tool) {
         commitInlineEdit();
+        if (tool !== 'edittext') text?.stop();
         state.tool = tool;
-        overlayCanvas.style.cursor = tool === 'select' ? 'default' : tool === 'text' ? 'text' : 'crosshair';
+        overlayCanvas.style.cursor = tool === 'select' || tool === 'edittext' ? 'default' : tool === 'text' ? 'text' : 'crosshair';
         onToolChange?.(tool);
       },
       addTextCenter() {
         commitInlineEdit();
+        text?.stop();
         const offset = (getPageAnnots().filter(a => a.type === 'text').length % 5) * 0.03;
         return createTextAt(0.5 + offset, 0.38 + offset, true);
       },
       addShapeCenter(type = 'rect') {
         commitInlineEdit();
+        text?.stop();
         const w = type === 'highlight' ? 0.34 : 0.24;
         const h = type === 'highlight' ? 0.045 : type === 'whiteout' ? 0.06 : 0.14;
         let annot;
@@ -1267,12 +1305,14 @@
       async goToPage(num) {
         const clamped = Math.max(1, Math.min(state.totalPages, num));
         if (clamped === state.currentPage) return;
+        text?.close();
         const dir = clamped > state.currentPage ? 1 : -1;
         state.currentPage = clamped;
         state.selectedId = null;
         await renderCurrentPage(dir);
       },
       async setZoom(z) {
+        text?.close();
         state.zoom = Math.max(0.5, Math.min(2.4, z));
         await renderCurrentPage(0);
       },
@@ -1280,6 +1320,7 @@
       getSelected: getSelectedAnnot,
       selectById(id) {
         if (state.editingId && state.editingId !== id) commitInlineEdit();
+        text?.stop();
         state.selectedId = id;
         state.tool = 'select';
         onToolChange?.('select');
@@ -1362,9 +1403,13 @@
       },
       undo() {
         commitInlineEdit();
+        text?.close();
         const prev = state.history.undo();
         if (prev !== null) {
-          state.annotations = prev;
+          const edits = JSON.stringify(state.edits);
+          state.annotations = prev.annotations;
+          state.edits = prev.edits;
+          if (edits !== JSON.stringify(state.edits)) { paintBase(); text?.changed(); }
           state.selectedId = null;
           redrawOverlay();
           notifyLayers();
@@ -1372,9 +1417,13 @@
       },
       redo() {
         commitInlineEdit();
+        text?.close();
         const next = state.history.redo();
         if (next !== null) {
-          state.annotations = next;
+          const edits = JSON.stringify(state.edits);
+          state.annotations = next.annotations;
+          state.edits = next.edits;
+          if (edits !== JSON.stringify(state.edits)) { paintBase(); text?.changed(); }
           state.selectedId = null;
           redrawOverlay();
           notifyLayers();
@@ -1392,9 +1441,10 @@
         commitHistory();
         redrawOverlay();
       },
-      placeImageCenter(dataUrl, widthNorm = 0.28) {
+      placeImageCenter(dataUrl, widthNorm = 0.28, extra = {}) {
         commitInlineEdit();
-        loadCachedImage(dataUrl).then(img => {
+        text?.stop();
+        return loadCachedImage(dataUrl).then(img => {
           const aspect = (img.naturalHeight || 100) / (img.naturalWidth || 200);
           const imgH = widthNorm * aspect * (overlayCanvas.width / Math.max(1, overlayCanvas.height));
           const annot = {
@@ -1408,7 +1458,8 @@
             w: widthNorm,
             h: imgH,
             dataUrl,
-            opacity: state.opacity
+            opacity: state.opacity,
+            ...extra
           };
           getPageAnnots().push(annot);
           state.selectedId = annot.id;
@@ -1416,13 +1467,27 @@
           onToolChange?.('select');
           commitHistory();
           triggerRipple(0.5, 0.5, '#7c3aed');
+          return annot.id;
         });
+      },
+      /** Swaps a layer's picture where it stands. */
+      async replaceImage(id, dataUrl, patch = {}, saveHistory = true) {
+        const img = await loadCachedImage(dataUrl), a = getPageAnnots().find(x => x.id === id);
+        if (!a || a.locked) return;
+        const middle = a.y + a.h / 2;
+        a.h = a.w * (img.naturalHeight / Math.max(1, img.naturalWidth)) * overlayCanvas.width / Math.max(1, overlayCanvas.height);
+        a.y = middle - a.h / 2;
+        Object.assign(a, patch, { dataUrl });
+        if (saveHistory) commitHistory();
+        redrawOverlay();
       },
       getAnnotations() { commitInlineEdit(); return state.annotations; },
       getTotalCount: getTotalAnnotationCount,
       async exportPdf(onProgress) {
         commitInlineEdit();
-        return FCPro.pdfEngine.applyAnnotationsToPdf(file, state.annotations, onProgress);
+        const source = text ? await text.save(file, onProgress) : file;
+        if (source !== file && !getTotalAnnotationCount()) return source;
+        return FCPro.pdfEngine.applyAnnotationsToPdf(source, state.annotations, onProgress);
       },
       destroy() {
         overlayCanvas.removeEventListener('mousedown', onPointerDown);
@@ -1434,6 +1499,7 @@
         overlayCanvas.removeEventListener('touchend', onPointerUp);
         stageWrap?.removeEventListener('scroll', positionFloatBar);
         stageWrap?.removeEventListener('wheel', onStageWheel);
+        text?.destroy();
         floatBar.remove();
         inlineEditor.remove();
         state.pdfDoc?.destroy?.();

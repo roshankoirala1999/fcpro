@@ -245,7 +245,18 @@
     return new Blob([await doc.save()], { type: 'application/pdf' });
   }
 
-  FCPro.ocr = { tidyWord, searchablePdf, addTextLayer };
+  /** Reads one page picture (a canvas) for other tools: words placed on that picture. */
+  async function readPicture(canvas, lang = 'both', onProgress) {
+    const page = await clean(await createImageBitmap(canvas), { photo: false });
+    const worker = await reader(0, lang, onProgress);
+    const { words } = await recognise(worker, page), straight = tilt(page);
+    return words.map(w => {
+      const [cx, cy] = straight(w.x + w.w / 2, w.rowY + w.rowH / 2);
+      return { text: w.text, x: cx - w.w / 2, y: cy - w.rowH / 2, w: w.w, h: w.rowH };
+    });
+  }
+
+  FCPro.ocr = { tidyWord, searchablePdf, addTextLayer, blankFont, readPicture, stopReaders };
 
   /* ---- Screen ------------------------------------------------------------------------- */
   function mountOcr(root, { initialFiles = [], onChainTool }) {
