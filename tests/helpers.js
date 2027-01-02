@@ -57,8 +57,8 @@ function startServer() {
 
 async function openSite({ offline = false } = {}) {
   const { server, base } = await startServer();
-  // Two pages on one machine find each other by address; the default .local names need multicast, which CI lacks
-  const browser = await chromium.launch({ args: ['--disable-features=WebRtcHideLocalIpsWithMdns'] });
+  // Two pages on one machine connect over loopback, because GitHub's runners drop UDP sent to their own network address
+  const browser = await chromium.launch({ args: ['--disable-features=WebRtcHideLocalIpsWithMdns', '--allow-loopback-in-peer-connection'] });
   const context = await browser.newContext({ serviceWorkers: offline ? 'allow' : 'block', acceptDownloads: true });
   await context.route(url => !url.href.startsWith(base) && /^https?:/.test(url.href), route => {
     const url = new URL(route.request().url());
