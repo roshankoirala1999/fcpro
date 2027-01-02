@@ -3,7 +3,7 @@
    or all at once when you click "Make everything available offline" in Settings. */
 'use strict';
 
-const PAGES = 'toolkit-pages-0345769f69';
+const PAGES = 'toolkit-pages-8b458b6957';
 const LIBS = 'toolkit-libs-v2';
 const CORE = [
   "./",
@@ -46,14 +46,17 @@ const OWN = [
   "js/tools-pdf.js",
   "js/tools-protect.js",
   "js/tools-qr.js",
+  "js/tools-transfer.js",
   "js/tools-utilities.js",
   "js/tools-writer.js",
+  "js/transfer-link.js",
   "js/ui-widgets.js",
   "js/utils.js",
   "js/vendor/qrcodegen.js",
   "js/visual-editor.js",
   "js/workers/cutout-worker.js",
   "js/workers/page-worker.js",
+  "js/workers/transfer-worker.js",
   "merge-pdf/",
   "split-pdf/",
   "organize-pdf/",
@@ -89,7 +92,8 @@ const OWN = [
   "financial-calc/",
   "nepali-unicode/",
   "qr-studio/",
-  "nepal-calculator/"
+  "nepal-calculator/",
+  "file-transfer/"
 ];
 const LIBRARIES = [
   "https://cdn.jsdelivr.net/npm/@cantoo/pdf-lib@2.11.1/dist/pdf-lib.min.js",
