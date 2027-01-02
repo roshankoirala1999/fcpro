@@ -62,6 +62,22 @@ async function saved(page, count) {
   return Promise.all(page.downloads.map(async d => ({ name: d.suggestedFilename(), sha: sha(fs.readFileSync(await d.path())) })));
 }
 
+/** Runs in the sender's page: counts bytes sent directly, and cuts every connection after window.cutAfter of them. */
+function spyOnDirect() {
+  window.sentBytes = 0;
+  window.peers = [];
+  const sockets = [], Peer = window.RTCPeerConnection, Socket = window.WebSocket, { send } = RTCDataChannel.prototype;
+  window.RTCPeerConnection = function (c) { const p = new Peer(c); window.peers.push(p); return p; };
+  window.WebSocket = function (u) { const s = new Socket(u); sockets.push(s); return s; };
+  RTCDataChannel.prototype.send = function (d) {
+    if (typeof d !== 'string') window.sentBytes += d.byteLength;
+    if (window.sentBytes > window.cutAfter && !window.cut) { window.cut = true; setTimeout(() => [...window.peers, ...sockets].forEach(c => c.close())); }
+    return send.call(this, d);
+  };
+}
+
+const directOpen = page => page.waitForFunction(() => window.peers.some(p => p.connectionState === 'connected'), null, { timeout: 20000 });
+
 test('byte ranges: what is new, and what is missing', () => {
   const window = {};
   new Function('window', fs.readFileSync(path.join(ROOT, 'js/transfer-link.js'), 'utf8'))(window);
@@ -85,14 +101,16 @@ test('files go directly to the other browser and arrive unchanged', async () => 
     { name: 'खाली.txt', mimeType: 'text/plain', buffer: Buffer.alloc(0) },
     { name: 'फोटो.jpg', mimeType: 'image/jpeg', buffer: randomBytes(12345) }
   ];
-  const a = await share(files);
+  const a = await share(files, spyOnDirect);
   const b = await openLink(a.link);
   await a.page.waitForFunction(() => document.querySelector('#ft-devices')?.textContent.includes('Connected'));
+  await directOpen(a.page);
   assert.match(await b.page.innerText('#ft-list'), /3 files[\s\S]*video\.mp4[\s\S]*फोटो\.jpg/);
   await b.page.click('#ft-start');
   const got = await saved(b.page, 3);
   assert.deepEqual(got, files.map(f => ({ name: f.name, sha: sha(f.buffer) })));
   await shows(a.page, 'Sent');
+  assert.ok(await a.page.evaluate(() => window.sentBytes) >= 30 * 1024 * 1024, 'sent over direct connections');
   assert.deepEqual([...a.problems, ...b.problems], []);
 
   // A second device can use the same link
@@ -124,22 +142,11 @@ test('where direct connections are blocked, files go encrypted through the Worke
 test('a broken connection continues where it stopped', async () => {
   const file = { name: 'big.bin', mimeType: 'application/octet-stream', buffer: randomBytes(40 * 1024 * 1024) };
   // Cut every direct connection, and the socket, once about 10 MB have been sent
-  const a = await share([file], () => {
-    window.sentBytes = 0;
-    const peers = [], sockets = [];
-    const Peer = window.RTCPeerConnection, Socket = window.WebSocket, { send } = RTCDataChannel.prototype;
-    window.RTCPeerConnection = function (c) { const p = new Peer(c); peers.push(p); return p; };
-    window.WebSocket = function (u) { const s = new Socket(u); sockets.push(s); return s; };
-    RTCDataChannel.prototype.send = function (d) {
-      if (typeof d !== 'string') window.sentBytes += d.byteLength;
-      if (window.sentBytes > 10e6 && !window.cut) { window.cut = true; setTimeout(() => { peers.forEach(p => p.close()); document.dispatchEvent(new Event('cut')); sockets.forEach(s => s.close()); }); }
-      return send.call(this, d);
-    };
-  });
+  const a = await share([file], spyOnDirect);
+  await a.page.evaluate(() => { window.cutAfter = 10e6; });
   const b = await openLink(a.link);
   await a.page.waitForFunction(() => document.querySelector('#ft-devices')?.textContent.includes('Connected'));
-  await b.page.waitForFunction(() => !document.querySelector('#ft-start').disabled);
-  await b.page.waitForTimeout(700); // let the direct connection open
+  await directOpen(a.page);
   await b.page.click('#ft-start');
   assert.equal((await saved(b.page, 1))[0].sha, sha(file.buffer));
   assert.equal(await a.page.evaluate(() => window.cut), true);
