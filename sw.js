@@ -3,7 +3,7 @@
    or all at once when you click "Make everything available offline" in Settings. */
 'use strict';
 
-const PAGES = 'toolkit-pages-7303f7ae4f';
+const PAGES = 'toolkit-pages-0345769f69';
 const LIBS = 'toolkit-libs-v2';
 const CORE = [
   "./",
@@ -30,6 +30,11 @@ const OWN = [
   "js/data/nepali-words.js",
   "js/nepali-text.js",
   "js/pdf-engine.js",
+  "js/pdf-text-editor.js",
+  "js/pdf-text-save.js",
+  "js/pdf-text.js",
+  "js/sign-panel.js",
+  "js/text-edit-panel.js",
   "js/theme-init.js",
   "js/tools-compare.js",
   "js/tools-convert.js",

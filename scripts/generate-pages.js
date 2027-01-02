@@ -130,7 +130,7 @@ function getToolScripts(toolId, base) {
     locals.push('js/pdf-engine.js', 'js/converters.js', 'js/ui-widgets.js', 'js/tools-pdf.js', 'js/app.js');
   } else if (toolId === 'edit-pdf' || toolId === 'sign-pdf') {
     cdns.push(CDN.pdfLib, CDN.pdfJs, CDN.jszip, CDN.sortable);
-    locals.push('js/pdf-engine.js', 'js/visual-editor.js', 'js/ui-widgets.js', 'js/tools-pdf.js', 'js/app.js');
+    locals.push('js/pdf-engine.js', ...(toolId === 'edit-pdf' ? ['js/nepali-text.js', 'js/pdf-text.js', 'js/pdf-text-save.js', 'js/pdf-text-editor.js'] : []), 'js/visual-editor.js', 'js/ui-widgets.js', ...(toolId === 'edit-pdf' ? ['js/tools-ocr.js', 'js/text-edit-panel.js'] : []), 'js/sign-panel.js', 'js/tools-pdf.js', 'js/app.js');
   } else {
     cdns.push(CDN.pdfLib, CDN.pdfJs, CDN.jszip, CDN.sortable);
     locals.push('js/pdf-engine.js', 'js/ui-widgets.js', 'js/tools-pdf.js', 'js/app.js');
@@ -627,7 +627,7 @@ ${renderSharedModals(null)}
 
 function buildToolHtml(tool) {
   const cat = CATEGORIES.find(c => c.id === tool.category) || CATEGORIES[0];
-  const needsScriptFonts = tool.id === 'sign-pdf' || tool.id === 'write-pdf';
+  const needsScriptFonts = ['sign-pdf', 'edit-pdf', 'write-pdf'].includes(tool.id);
   const fontsUrl = needsScriptFonts
     ? 'https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Dancing+Script:wght@700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap'
     : 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap';

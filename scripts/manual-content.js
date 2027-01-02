@@ -42,8 +42,8 @@ module.exports = {
     },
     'edit-pdf': {
       name: 'Edit PDF',
-      working: 'Click "+ Text" (or press T) to add a text box (including Nepali Devanagari text) and type right on the PDF. Move with smart snapping, scale from 4 corners, rotate, draw, highlight, add shapes/images, and permanently redact sensitive areas (redacted pages are rasterized on export so hidden text cannot be copied).',
-      uses: 'Cover and replace old PDF text, permanently redact sensitive account numbers, add callouts and arrows, and place logos precisely.'
+      working: 'Press Edit text to scan the page, then click any paragraph and type: the lines wrap again and the text below moves down. English, Nepali and scanned pages are recognised, and the color, opacity, size and font can be changed. The PDF itself stays as a locked background under your layers, and the Sign PDF box below Layers adds a drawn, typed or uploaded signature. Click "+ Text" (or press T) to add a text box (including Nepali Devanagari text) and type right on the PDF. Move with smart snapping, scale from 4 corners, rotate, draw, highlight, add shapes/images, and permanently redact sensitive areas (redacted pages are rasterized on export so hidden text cannot be copied).',
+      uses: 'Correct the writing in a PDF, sign it, permanently redact sensitive account numbers, add callouts and arrows, and place logos precisely.'
     },
     'fill-pdf': {
       name: 'Fill PDF Forms',
@@ -52,7 +52,7 @@ module.exports = {
     },
     'sign-pdf': {
       name: 'Sign PDF',
-      working: 'Draw on the smooth pad, type in cursive script fonts with a live preview box, or upload a PNG signature. Auto-saves your last 3 signatures locally for 1-click reuse; move, resize, flip, rotate, and add inline date/text layers.',
+      working: 'Draw on the smooth pad, type in cursive script fonts with a live preview box, or upload a photo of your signature and remove its background. Auto-saves your last 3 signatures locally for 1-click reuse; move, resize, flip, rotate, and add inline date/text layers.',
       uses: 'Sign offer letters, NDAs, rental agreements, and approval forms in seconds without printing, scanning, or redrawing your signature every time.'
     },
     'watermark-pdf': {

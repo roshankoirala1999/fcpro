@@ -724,6 +724,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 @media (max-width: 1024px) { .workspace-layout { grid-template-columns: 1fr; } }
 
 .ws-main-card, .ws-panel-card {
+  min-width: 0;
   background: var(--bg-surface);
   border: 1px solid var(--border-light);
   border-radius: var(--radius-xl);
@@ -1434,6 +1435,33 @@ body.fc-is-sorting * {
   word-break: break-word;
   box-sizing: border-box;
 }
+
+/* Editing the PDF's own text */
+.panel-part { margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--border-light); }
+.te-langs { display: inline-flex; gap: 4px; }
+.te-start { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.te-start.active { background: var(--accent-grad, var(--brand-secondary)); color: #fff; border-color: transparent; }
+.te-tools { margin-top: 10px; display: flex; flex-direction: column; gap: 9px; }
+.te-tools.hidden { display: none; }
+.te-row { display: flex; align-items: center; gap: 6px; }
+.te-grow { flex: 1; min-width: 0; }
+.te-tools .ctx-btn.active { background: var(--accent-solid, var(--brand-secondary)); }
+.te-roman { margin-top: 10px; }
+.layer-base { cursor: default; background: var(--bg-surface); border-style: dashed; }
+.layer-base .layer-btns span { cursor: default; background: transparent; border-color: transparent; }
+
+.pdf-text-editor {
+  position: absolute;
+  z-index: 18;
+  box-sizing: border-box;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  cursor: text;
+  outline: 1.5px solid #2563eb;
+  outline-offset: 3px;
+  border-radius: 1px;
+}
+.pdf-text-editor.picking { pointer-events: none; }
 
 /* Per-Tool Collapsible Settings Drawer */
 .tool-settings {

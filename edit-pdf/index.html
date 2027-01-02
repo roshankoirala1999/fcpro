@@ -5,17 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval' blob:; worker-src 'self' https://cdn.jsdelivr.net blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://cdn.jsdelivr.net https://fonts.googleapis.com https://fonts.gstatic.com https://huggingface.co https://*.hf.co data: blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
   <title>Edit PDF — Toolkit Pro</title>
-  <meta name="description" content="Edit PDF — Inline text, redact, draw &amp; layers. 100% private browser-based tool by Toolkit Pro.">
+  <meta name="description" content="Edit PDF — Edit text, redact, draw &amp; layers. 100% private browser-based tool by Toolkit Pro.">
   <meta name="theme-color" content="#2563eb">
   <link rel="canonical" href="https://roshankoirala1999.github.io/toolkitnp/edit-pdf/">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Edit PDF — Toolkit Pro">
-  <meta property="og:description" content="Edit PDF — Inline text, redact, draw &amp; layers. 100% private browser-based tool by Toolkit Pro.">
+  <meta property="og:description" content="Edit PDF — Edit text, redact, draw &amp; layers. 100% private browser-based tool by Toolkit Pro.">
   <meta property="og:url" content="https://roshankoirala1999.github.io/toolkitnp/edit-pdf/">
   <meta property="og:image" content="https://roshankoirala1999.github.io/toolkitnp/assets/icon-512.png">
   <meta name="twitter:card" content="summary">
   <meta name="twitter:title" content="Edit PDF — Toolkit Pro">
-  <meta name="twitter:description" content="Edit PDF — Inline text, redact, draw &amp; layers. 100% private browser-based tool by Toolkit Pro.">
+  <meta name="twitter:description" content="Edit PDF — Edit text, redact, draw &amp; layers. 100% private browser-based tool by Toolkit Pro.">
   <link rel="manifest" href="../manifest.webmanifest">
   <link rel="apple-touch-icon" href="../assets/icon-192.png">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23ff4757'/%3E%3Cstop offset='55%25' stop-color='%23ff7f50'/%3E%3Cstop offset='100%25' stop-color='%23f59e0b'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Cg transform='translate(14 14) scale(1.5)' fill='none' stroke='%23fff' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z'/%3E%3C/g%3E%3C/svg%3E">
@@ -23,7 +23,7 @@
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Dancing+Script:wght@700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
 
   <link rel="stylesheet" href="../css/tokens.css">
   <link rel="stylesheet" href="../css/styles.css">
@@ -36,8 +36,15 @@
   <script src="../js/utils.js" defer></script>
   <script src="../js/catalog.js" defer></script>
   <script src="../js/pdf-engine.js" defer></script>
+  <script src="../js/nepali-text.js" defer></script>
+  <script src="../js/pdf-text.js" defer></script>
+  <script src="../js/pdf-text-save.js" defer></script>
+  <script src="../js/pdf-text-editor.js" defer></script>
   <script src="../js/visual-editor.js" defer></script>
   <script src="../js/ui-widgets.js" defer></script>
+  <script src="../js/tools-ocr.js" defer></script>
+  <script src="../js/text-edit-panel.js" defer></script>
+  <script src="../js/sign-panel.js" defer></script>
   <script src="../js/tools-pdf.js" defer></script>
   <script src="../js/app.js" defer></script>
 </head>
@@ -175,7 +182,7 @@
           <span class="ws-tool-icon" id="ws-icon" aria-hidden="true"></span>
           <div style="min-width:0;">
             <h1 class="ws-title" id="ws-title">Edit PDF</h1>
-            <p class="ws-subtitle" id="ws-subtitle">Inline text, redact, draw &amp; layers</p>
+            <p class="ws-subtitle" id="ws-subtitle">Edit text, redact, draw &amp; layers</p>
           </div>
         </div>
         <div class="workspace-header-right">
@@ -215,7 +222,7 @@
         <button type="button" class="dev-close-btn" id="guide-modal-close" aria-label="Close">✕</button>
       </header>
       <div class="modal-body guide-modal-body">
-        <p class="guide-lead">Click &quot;+ Text&quot; (or press T) to add a text box (including Nepali Devanagari text) and type right on the PDF. Move with smart snapping, scale from 4 corners, rotate, draw, highlight, add shapes/images, and permanently redact sensitive areas (redacted pages are rasterized on export so hidden text cannot be copied).</p>
+        <p class="guide-lead">Press Edit text to scan the page, then click any paragraph and type: the lines wrap again and the text below moves down. English, Nepali and scanned pages are recognised, and the color, opacity, size and font can be changed. The PDF itself stays as a locked background under your layers, and the Sign PDF box below Layers adds a drawn, typed or uploaded signature. Click &quot;+ Text&quot; (or press T) to add a text box (including Nepali Devanagari text) and type right on the PDF. Move with smart snapping, scale from 4 corners, rotate, draw, highlight, add shapes/images, and permanently redact sensitive areas (redacted pages are rasterized on export so hidden text cannot be copied).</p>
 
         <div class="guide-block">
           <h3>Step-by-Step Guide</h3>
@@ -229,7 +236,7 @@
 
         <div class="guide-block">
           <h3>Best Used For</h3>
-          <p class="guide-uses">Cover and replace old PDF text, permanently redact sensitive account numbers, add callouts and arrows, and place logos precisely.</p>
+          <p class="guide-uses">Correct the writing in a PDF, sign it, permanently redact sensitive account numbers, add callouts and arrows, and place logos precisely.</p>
         </div>
 
         <div class="guide-block">

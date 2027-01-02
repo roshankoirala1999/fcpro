@@ -1204,7 +1204,7 @@
      ---------------------------------------------------------------------- */
   function mountVisualEditor(root, { isSignMode = false, initialFiles = [], onChainTool }) {
     const { main, panel, progress, results } = makeTwoCol(root, 'studio-layout');
-    let controller = null, sigPad = null, currentFile = null;
+    let controller = null, signPanel = null, textPanel = null, currentFile = null;
 
     const layerLabel = (a, idx) => {
       if (a.type === 'text') return String(a.text || 'Text').split('\n')[0].slice(0, 22);
@@ -1214,22 +1214,18 @@
       if (a.type === 'circle') return `Circle ${idx + 1}`;
       if (a.type === 'arrow') return `Arrow ${idx + 1}`;
       if (a.type === 'whiteout') return `Redact ${idx + 1}`;
-      if (a.type === 'image') return isSignMode ? `Signature ${idx + 1}` : `Image ${idx + 1}`;
+      if (a.type === 'image') return isSignMode || a.sig ? `Signature ${idx + 1}` : `Image ${idx + 1}`;
       return `Layer ${idx + 1}`;
     };
 
     const layerBadge = (a) => ({
-      text: 'T', draw: '✎', highlight: '▬', rect: '▭', circle: '○', arrow: '↗', whiteout: '■', image: isSignMode ? '✍' : '🖼'
+      text: 'T', draw: '✎', highlight: '▬', rect: '▭', circle: '○', arrow: '↗', whiteout: '■', image: isSignMode || a.sig ? '✍' : '🖼'
     }[a.type] || '•');
 
     const renderLayersPanel = (layers = [], selectedId = null) => {
       const box = panel.querySelector('#ed-layers-list');
       if (!box) return;
-      if (!layers.length) {
-        box.innerHTML = `<div class="layer-empty">No layers yet</div>`;
-        return;
-      }
-      box.innerHTML = '';
+      box.innerHTML = layers.length || controller ? '' : `<div class="layer-empty">No layers yet</div>`;
       for (let i = layers.length - 1; i >= 0; i--) {
         const a = layers[i];
         const row = document.createElement('div');
@@ -1260,6 +1256,19 @@
         row.querySelector('[data-la="del"]').addEventListener('click', () => controller?.deleteById(a.id));
         box.appendChild(row);
       }
+      if (!controller) return;
+      // The PDF itself: always at the bottom, never deleted; only its text can be changed
+      const base = document.createElement('div');
+      base.className = 'layer-row layer-base';
+      base.innerHTML = `
+        <span class="layer-type-tag">▤</span>
+        <span class="layer-name">Background PDF</span>
+        <div class="layer-btns">
+          ${textPanel ? '<button type="button" class="layer-icon-btn" data-la="text" title="Edit PDF text" aria-label="Edit PDF text">✎</button>' : ''}
+          <span class="layer-icon-btn" title="Locked">🔒</span>
+        </div>`;
+      base.querySelector('[data-la="text"]')?.addEventListener('click', () => controller?.text?.begin());
+      box.appendChild(base);
     };
 
     const syncContextBar = (sel) => {
@@ -1282,6 +1291,12 @@
       bar.querySelector('#ctx-text-grp').classList.toggle('hidden', !isText);
       bar.querySelector('#ctx-shape-grp').classList.toggle('hidden', !isShape);
       bar.querySelector('#ctx-img-grp').classList.toggle('hidden', !isImage);
+      bar.querySelector('#ctx-cut-grp').classList.toggle('hidden', !(isImage && sel?.sig));
+      if (isImage && sel?.sig) {
+        bar.querySelector('#ctx-cut').classList.toggle('active', !!sel.cut);
+        bar.querySelector('#ctx-cut-range').classList.toggle('hidden', !sel.cut);
+        bar.querySelector('#ctx-strength').value = sel.strength ?? 50;
+      }
       bar.querySelector('#ctx-color-wrap').classList.toggle('hidden', isImage || kind === 'whiteout');
       bar.querySelector('#ctx-fill-btn').classList.toggle('hidden', !(kind === 'rect' || kind === 'circle'));
       bar.querySelector('#ctx-rot-wrap').classList.toggle('hidden', !sel);
@@ -1372,6 +1387,11 @@
               <button type="button" class="ctx-btn" id="ctx-flip-btn" title="Flip Horizontal">⇆ Flip</button>
             </div>
 
+            <div class="ctx-group hidden" id="ctx-cut-grp">
+              <button type="button" class="ctx-btn" id="ctx-cut">Remove background</button>
+              <label class="ctx-mini-lbl hidden" id="ctx-cut-range">Strength <input type="range" class="ctx-range" id="ctx-strength" min="0" max="100" value="50"></label>
+            </div>
+
             <div class="ctx-group">
               <label class="ctx-mini-lbl">Opacity <input type="range" class="ctx-range" id="ctx-op" min="10" max="100" value="100"> <span id="ctx-op-v">100%</span></label>
             </div>
@@ -1425,11 +1445,14 @@
           renderLayersPanel(pageLayers, selectedId);
         },
         onSelectionChange: (sel) => syncContextBar(sel),
-        onToolChange: syncToolbarActive
+        onToolChange: syncToolbarActive,
+        onTextChange: info => textPanel?.update(info)
       });
 
+      FCPro._activeEditor = controller;
       await controller.init();
       panel.querySelector('#ed-save').disabled = false;
+      textPanel?.ready(true);
 
       // Toolbar actions
       main.querySelectorAll('#ed-toolbar [data-tool]').forEach(btn => btn.addEventListener('click', () => controller.setTool(btn.dataset.tool)));
@@ -1446,7 +1469,7 @@
       main.querySelector('#ed-zoom-in').addEventListener('click', () => controller.setZoom(controller.state.zoom + 0.15));
       main.querySelector('#ed-change').addEventListener('click', () => {
         controller?.destroy?.(); controller = null; currentFile = null; results.innerHTML = '';
-        renderEmpty(); renderLayersPanel([], null); panel.querySelector('#ed-save').disabled = true;
+        renderEmpty(); renderLayersPanel([], null); textPanel?.ready(false); panel.querySelector('#ed-save').disabled = true;
       });
 
       // Contextual Formatting Bar Live Bindings
@@ -1509,12 +1532,19 @@
         const sel = controller.getSelected();
         if (sel?.type === 'image') controller.updateSelected({ flipH: !sel.flipH }, true);
       });
+      const signature = async (patch, save) => {
+        const sel = controller.getSelected();
+        if (!sel?.sig) return;
+        try { await FCPro.signature.setBackground(controller, sel, patch, save); } catch (err) { showToast(err.message, 'error'); }
+        syncContextBar(controller?.getSelected());
+      };
+      bar.querySelector('#ctx-cut').addEventListener('click', () => signature({ cut: !controller.getSelected()?.cut }, true));
+      bar.querySelector('#ctx-strength').addEventListener('change', e => signature({ cut: true, strength: parseInt(e.target.value, 10) }, true));
       bar.querySelector('#ctx-op').addEventListener('input', e => livePatch({ opacity: (parseInt(e.target.value, 10) || 100) / 100 }));
       bar.querySelector('#ctx-op').addEventListener('change', e => livePatch({ opacity: (parseInt(e.target.value, 10) || 100) / 100 }, true));
       bar.querySelector('#ctx-rot').addEventListener('input', e => livePatch({ rotation: parseInt(e.target.value, 10) || 0 }));
       bar.querySelector('#ctx-rot').addEventListener('change', e => livePatch({ rotation: parseInt(e.target.value, 10) || 0 }, true));
 
-      FCPro._activeEditor = controller;
     };
 
     const renderEmpty = () => ui.renderDropZone(main, {
@@ -1526,131 +1556,28 @@
 
     panel.innerHTML = isSignMode ? `
       <h3 class="panel-title">Signature <span class="fmt-chip" id="ed-count">0</span></h3>
-      <div class="seg-group" style="margin-bottom:11px;">
-        <button type="button" class="seg-btn active" data-sigtab="draw">Draw</button>
-        <button type="button" class="seg-btn" data-sigtab="type">Type</button>
-        <button type="button" class="seg-btn" data-sigtab="upload">Upload</button>
-      </div>
-      <div id="sig-tab-draw">
-        <div class="sig-pad-box" style="margin-bottom:8px;"><canvas id="sig-draw-canvas"></canvas></div>
-        <div class="toolbar-strip" style="margin-bottom:10px;">
-          <input type="color" id="sig-ink-color" value="#0f172a" style="width:34px;height:28px;border:1px solid var(--border-light);border-radius:6px;padding:2px;">
-          <button type="button" class="btn btn-secondary btn-xs" id="sig-clear">Clear</button>
-        </div>
-      </div>
-      <div id="sig-tab-type" class="hidden">
-        <div class="field"><input type="text" class="input" id="sig-type-text" placeholder="Your name"></div>
-        <div class="sig-type-preview-box" id="sig-type-preview-wrap" style="margin-bottom:8px;"><img id="sig-type-preview" alt="Signature preview"></div>
-        <div class="row-2" style="margin-bottom:10px;">
-          <select class="select" id="sig-font"><option value="Dancing Script">Script</option><option value="Caveat">Hand</option></select>
-          <input type="color" class="input" id="sig-type-color" value="#0f172a" style="padding:3px;height:38px;">
-        </div>
-        <label class="checkbox-row"><input type="checkbox" id="sig-add-date"><span>Include date</span></label>
-      </div>
-      <div id="sig-tab-upload" class="hidden">
-        <div class="field"><input type="file" class="input" id="sig-upload-input" accept="image/*"></div>
-      </div>
-      <button type="button" class="btn btn-secondary btn-block" id="sig-place" style="margin-bottom:10px;">+ Place Signature</button>
-      <div id="sig-saved-wrap" class="field hidden">
-        <label class="field-label">Saved Signatures</label>
-        <div class="sig-saved-grid" id="sig-saved-grid"></div>
-      </div>
+      <div id="sign-box"></div>
       <div class="field">
         <label class="field-label">Layers</label>
         <div class="layers-list" id="ed-layers-list"><div class="layer-empty">No layers yet</div></div>
       </div>
       <button type="button" class="btn btn-primary btn-lg btn-block" id="ed-save" disabled>Save Signed PDF</button>
     ` : `
+      <section class="panel-part" id="text-box"></section>
       <h3 class="panel-title"><span>Layers</span><span class="fmt-chip" id="ed-count">0</span></h3>
       <div class="layers-list canva-layers-list" id="ed-layers-list"><div class="layer-empty">No layers yet</div></div>
       <div class="row-2" style="margin-bottom:12px;">
         <button type="button" class="btn btn-secondary btn-sm" id="ed-quick-text">+ Text</button>
         <button type="button" class="btn btn-secondary btn-sm" id="ed-clear-page">Clear Page</button>
       </div>
+      <details class="tool-settings" id="sign-details"><summary>✍ Sign PDF</summary><div class="tool-settings-body" id="sign-box"></div></details>
       <button type="button" class="btn btn-primary btn-lg btn-block" id="ed-save" disabled>Export PDF</button>
     `;
 
-    if (isSignMode) {
-      let sigTab = 'draw', uploadedSigUrl = null;
-      const SIG_STORE = 'tkp_saved_sigs_v1';
-      const loadSavedSigs = () => { try { return JSON.parse(localStorage.getItem(SIG_STORE) || '[]'); } catch (_) { return []; } };
-      const saveSigToLibrary = (dataUrl) => {
-        try {
-          const list = loadSavedSigs().filter(x => x !== dataUrl);
-          list.unshift(dataUrl);
-          localStorage.setItem(SIG_STORE, JSON.stringify(list.slice(0, 3)));
-          renderSavedSigs();
-        } catch (_) {}
-      };
-      const renderSavedSigs = () => {
-        const list = loadSavedSigs();
-        const wrap = panel.querySelector('#sig-saved-wrap');
-        const grid = panel.querySelector('#sig-saved-grid');
-        wrap.classList.toggle('hidden', !list.length);
-        grid.innerHTML = '';
-        list.forEach((url, idx) => {
-          const item = document.createElement('div');
-          item.className = 'sig-saved-item';
-          item.innerHTML = `<img src="${url}" alt="Saved signature"><button type="button" class="sig-saved-del" title="Remove">✕</button>`;
-          item.addEventListener('click', (e) => {
-            if (e.target.closest('.sig-saved-del')) return;
-            if (!controller) return showToast('Upload a PDF first.', 'warning');
-            controller.placeImageCenter(url, 0.28);
-          });
-          item.querySelector('.sig-saved-del').addEventListener('click', () => {
-            const next = loadSavedSigs().filter((_, i) => i !== idx);
-            try { localStorage.setItem(SIG_STORE, JSON.stringify(next)); } catch (_) {}
-            renderSavedSigs();
-          });
-          grid.appendChild(item);
-        });
-      };
-
-      const updateTypedPreview = () => {
-        const img = panel.querySelector('#sig-type-preview');
-        if (!img) return;
-        img.src = FCPro.visualEditor.renderTypedSignatureDataUrl(
-          panel.querySelector('#sig-type-text').value || 'Your Name',
-          {
-            font: panel.querySelector('#sig-font').value,
-            color: panel.querySelector('#sig-type-color').value,
-            dateLine: panel.querySelector('#sig-add-date').checked ? new Date().toLocaleDateString() : ''
-          }
-        );
-      };
-
-      sigPad = FCPro.visualEditor.initSignaturePad(panel.querySelector('#sig-draw-canvas'));
-      panel.querySelector('#sig-ink-color').addEventListener('input', e => sigPad.setColor(e.target.value));
-      panel.querySelector('#sig-clear').addEventListener('click', () => sigPad.clear());
-      ['#sig-type-text', '#sig-font', '#sig-type-color', '#sig-add-date'].forEach(sel => {
-        panel.querySelector(sel).addEventListener('input', updateTypedPreview);
-        panel.querySelector(sel).addEventListener('change', updateTypedPreview);
-      });
-      panel.querySelectorAll('[data-sigtab]').forEach(btn => btn.addEventListener('click', () => {
-        panel.querySelectorAll('[data-sigtab]').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active'); sigTab = btn.dataset.sigtab;
-        panel.querySelector('#sig-tab-draw').classList.toggle('hidden', sigTab !== 'draw');
-        panel.querySelector('#sig-tab-type').classList.toggle('hidden', sigTab !== 'type');
-        panel.querySelector('#sig-tab-upload').classList.toggle('hidden', sigTab !== 'upload');
-        if (sigTab === 'type') updateTypedPreview();
-      }));
-      panel.querySelector('#sig-upload-input').addEventListener('change', e => {
-        const f = e.target.files?.[0]; if (!f) return;
-        const r = new FileReader(); r.onload = () => { uploadedSigUrl = r.result; showToast('Image loaded', 'success', 1600); }; r.readAsDataURL(f);
-      });
-      panel.querySelector('#sig-place').addEventListener('click', () => {
-        if (!controller) return showToast('Upload a PDF first.', 'warning');
-        let url = null;
-        if (sigTab === 'draw') { if (!sigPad.hasInk()) return showToast('Draw your signature.', 'warning'); url = sigPad.toDataUrl(); }
-        else if (sigTab === 'type') url = FCPro.visualEditor.renderTypedSignatureDataUrl(panel.querySelector('#sig-type-text').value || 'Signature', { font: panel.querySelector('#sig-font').value, color: panel.querySelector('#sig-type-color').value, dateLine: panel.querySelector('#sig-add-date').checked ? new Date().toLocaleDateString() : '' });
-        else url = uploadedSigUrl;
-        if (!url) return showToast('Upload an image first.', 'warning');
-        saveSigToLibrary(url);
-        controller.placeImageCenter(url, 0.28);
-      });
-      updateTypedPreview();
-      renderSavedSigs();
-    } else {
+    signPanel = FCPro.signature.mount(panel.querySelector('#sign-box'), () => controller);
+    if (!isSignMode) {
+      textPanel = FCPro.textEditPanel.mount(panel.querySelector('#text-box'), () => controller?.text);
+      panel.querySelector('#sign-details').addEventListener('toggle', () => signPanel.show());
       panel.querySelector('#ed-quick-text').addEventListener('click', () => {
         if (!controller) return showToast('Upload a PDF first.', 'warning');
         controller.addTextCenter();
@@ -1672,7 +1599,7 @@
 
     renderEmpty();
     if (initialFiles.length) loadFile(initialFiles[0]);
-    return () => { if (FCPro._activeEditor === controller) FCPro._activeEditor = null; controller?.destroy?.(); sigPad?.destroy?.(); };
+    return () => { if (FCPro._activeEditor === controller) FCPro._activeEditor = null; controller?.destroy?.(); signPanel?.destroy(); };
   }
 
   /* ----------------------------------------------------------------------
