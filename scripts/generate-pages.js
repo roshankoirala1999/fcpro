@@ -89,6 +89,8 @@ function getToolScripts(toolId, base) {
   } else if (toolId === 'nepal-calculator') {
     cdns.push(CDN.jsPdf, CDN.autoTbl);
     locals.push('js/data/nepal-tax.js', 'js/tools-nepal-calc.js', 'js/app.js');
+  } else if (toolId === 'file-transfer') {
+    locals.push('js/ui-widgets.js', 'js/vendor/qrcodegen.js', 'js/transfer-link.js', 'js/tools-transfer.js', 'js/app.js');
   } else if (toolId === 'background-remover') {
     cdns.push(CDN.pdfLib, CDN.pdfJs, CDN.jszip);
     locals.push('js/pdf-engine.js', 'js/ui-widgets.js', 'js/tools-cutout.js', 'js/app.js');
@@ -270,13 +272,13 @@ function renderHeader(base, isTool) {
   </header>`;
 }
 
-function renderFooter() {
+function renderFooter(tool = null) {
   return `  <footer class="app-footer">
     <div class="container footer-inner">
       <div class="footer-brand">
         <strong>Toolkit Pro</strong>
         <span>·</span>
-        <span>Files stay on your device — 100% private</span>
+        <span>${tool?.id === 'file-transfer' ? 'Encrypted, only for the device you choose' : 'Files stay on your device — 100% private'}</span>
         <span class="footer-version">${APP_VERSION}</span>
         <button type="button" class="footer-guide-btn" id="footer-guide-btn">User Guide &amp; FAQ</button>
       </div>
@@ -316,7 +318,7 @@ function renderGuideModal(tool) {
           <div class="tool-faq-list">
             <details class="tool-faq-item" open>
               <summary>Are my files uploaded to any server?</summary>
-              <p>No. Every tool runs locally in your browser memory. Your documents, photos, passwords, and numbers never leave your device.</p>
+              <p>No. Tools work locally in your browser memory. Only File Transfer sends files, encrypted, to the device you share its link with, and nothing is stored on a server.</p>
             </details>
             <details class="tool-faq-item">
               <summary>Can I use Toolkit Pro without internet?</summary>
@@ -340,7 +342,7 @@ function renderGuideModal(tool) {
   const info = MANUAL_TOOLS[tool.id] || {};
   const isFileTool = Boolean(tool.accept);
   const formatsText = (tool.formats || []).join(', ');
-  const steps = isFileTool
+  const steps = info.online?.steps || (isFileTool
     ? [
         `<strong>Add your file${tool.multiple ? 's' : ''}:</strong> Drop or select your ${formatsText || 'supported'} file${tool.multiple ? 's' : ''} in the workspace above.`,
         `<strong>Choose your options:</strong> Adjust the controls and check the live preview to make sure everything looks right.`,
@@ -352,12 +354,12 @@ function renderGuideModal(tool) {
         `<strong>Review instant results:</strong> Calculations and conversions update automatically as you type.`,
         `<strong>Copy or export:</strong> Copy the result in one click or save a clean report when available.`,
         `<strong>Reset anytime:</strong> Click <em>Start New</em> at the top right to clear all fields and start over.`
-      ];
+      ]);
 
   const faqs = [
     {
       q: `Are my files or data uploaded when using ${tool.title}?`,
-      a: `No. ${tool.title} runs 100% locally inside your browser. Nothing is uploaded, stored on a server, or shared with anyone.`
+      a: info.online?.privacy || `No. ${tool.title} runs 100% locally inside your browser. Nothing is uploaded, stored on a server, or shared with anyone.`
     },
     {
       q: isFileTool ? `Which file formats does ${tool.title} support?` : `Do I need an account or internet to use ${tool.title}?`,
@@ -367,7 +369,7 @@ function renderGuideModal(tool) {
     },
     {
       q: `Does ${tool.title} work offline and on mobile?`,
-      a: `Yes. After visiting this page once, it works offline. You can also save every tool at once via Settings → Offline Ready, and use it comfortably on both phones and desktops.`
+      a: info.online?.offline || `Yes. After visiting this page once, it works offline. You can also save every tool at once via Settings → Offline Ready, and use it comfortably on both phones and desktops.`
     },
     {
       q: `How do I clear my work and start over?`,
@@ -436,12 +438,17 @@ function renderSharedModals(tool = null) {
       </header>
       <div class="modal-body policy-body">
         <div class="policy-highlight">
-          <strong>100% Local &amp; Private:</strong> Your files, inputs, and calculations stay strictly on your device. Nothing is uploaded, tracked, or collected.
+          <strong>100% Local &amp; Private:</strong> Your files, inputs, and calculations stay on your device unless you send them with File Transfer. Nothing is stored on a server, tracked, or collected.
         </div>
 
         <div class="policy-section">
           <h3>No Data Collection</h3>
-          <p>Toolkit Pro operates entirely inside your browser. Every PDF edit, compression, file conversion, date lookup, and financial calculation executes locally in device memory—no files, text, or personal information are ever transmitted to, stored on, or shared with any server.</p>
+          <p>Toolkit Pro operates entirely inside your browser. Every PDF edit, compression, file conversion, date lookup, and financial calculation executes locally in device memory, and none of it is sent to a server.</p>
+        </div>
+
+        <div class="policy-section">
+          <h3>File Transfer</h3>
+          <p>File Transfer is the exception: it sends the files you choose to the devices you share its link with. They go directly between the browsers, or through our Cloudflare server when a network blocks direct connections, always encrypted with a key that is only in the link. Nothing is stored on the server. Devices that connect directly can see each other's IP address, as in a video call.</p>
         </div>
 
         <div class="policy-section">
@@ -632,7 +639,7 @@ function buildToolHtml(tool) {
     ? 'https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Dancing+Script:wght@700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap'
     : 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap';
   const canonical = `${SITE_ORIGIN}/${tool.id}/`;
-  const desc = `${tool.title} — ${tool.desc}. 100% private browser-based tool by Toolkit Pro.`;
+  const desc = `${tool.title} — ${tool.desc}. ${tool.id === 'file-transfer' ? 'Encrypted, with no size limit,' : '100% private browser-based tool'} by Toolkit Pro.`;
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -694,7 +701,7 @@ ${renderHeader('../', true)}
     </div>
   </main>
 
-${renderFooter()}
+${renderFooter(tool)}
 
 ${renderSharedModals(tool)}
 </body>
