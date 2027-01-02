@@ -21,6 +21,7 @@ const catalogSrc = fs.readFileSync(path.join(ROOT, 'js/catalog.js'), 'utf8');
 const sandbox = { window: {} };
 vm.runInNewContext(catalogSrc, sandbox);
 const { ICONS, TOOLS, CATEGORIES } = sandbox.window.FCPro.catalog;
+const MANUAL_TOOLS = require('./manual-content.js').tools || {};
 
 const FAVICON = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23ff4757'/%3E%3Cstop offset='55%25' stop-color='%23ff7f50'/%3E%3Cstop offset='100%25' stop-color='%23f59e0b'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Cg transform='translate(14 14) scale(1.5)' fill='none' stroke='%23fff' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z'/%3E%3C/g%3E%3C/svg%3E";
 
@@ -168,42 +169,27 @@ function renderHeader(base, isTool) {
       </div>
 
       <div class="header-actions">
-        <button type="button" class="lang-toggle-btn" id="lang-toggle-btn" aria-label="Switch language" title="English / नेपाली">नेपाली</button>
-
         <div class="settings-wrap" id="settings-wrap">
           <button type="button" class="settings-btn" id="settings-btn" aria-haspopup="true" aria-expanded="false" aria-label="Settings" title="Settings">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="3"/>
               <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
             </svg>
-            <span data-i18n="settings">Settings</span>
+            <span>Settings</span>
           </button>
 
           <div id="settings-popover" class="settings-popover hidden" role="menu" aria-label="Application Settings">
-            <div class="settings-head" data-i18n="settings">Settings</div>
+            <div class="settings-head">Settings</div>
 
             <button type="button" class="settings-row" id="settings-theme-toggle" role="menuitem">
               <span class="settings-row-left">
                 <span class="settings-row-icon" id="settings-theme-icon"></span>
                 <span>
-                  <span class="settings-row-title" data-i18n="appearance">Appearance</span>
+                  <span class="settings-row-title">Appearance</span>
                   <span class="settings-row-sub" id="settings-theme-label">Day mode</span>
                 </span>
               </span>
               <span class="settings-pill" id="settings-theme-pill">Light</span>
-            </button>
-
-            <button type="button" class="settings-row" id="settings-lang-toggle" role="menuitem">
-              <span class="settings-row-left">
-                <span class="settings-row-icon">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
-                </span>
-                <span>
-                  <span class="settings-row-title" data-i18n="language">Language</span>
-                  <span class="settings-row-sub" data-i18n="languageSub">Switch English / नेपाली</span>
-                </span>
-              </span>
-              <span class="settings-pill" id="settings-lang-pill">EN</span>
             </button>
 
             <button type="button" class="settings-row" id="settings-offline-btn" role="menuitem">
@@ -212,8 +198,8 @@ function renderHeader(base, isTool) {
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                 </span>
                 <span>
-                  <span class="settings-row-title" data-i18n="offlineTitle">Offline Ready</span>
-                  <span class="settings-row-sub" data-i18n="offlineSub">Make everything available offline</span>
+                  <span class="settings-row-title">Offline Ready</span>
+                  <span class="settings-row-sub">Make everything available offline</span>
                 </span>
               </span>
               <span class="settings-pill" id="settings-offline-pill">Save All</span>
@@ -225,25 +211,12 @@ function renderHeader(base, isTool) {
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="3" width="18" height="18" rx="3"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
                 </span>
                 <span>
-                  <span class="settings-row-title" data-i18n="installTitle">Install App</span>
-                  <span class="settings-row-sub" data-i18n="installSub">Add Toolkit Pro to home screen</span>
+                  <span class="settings-row-title">Install App</span>
+                  <span class="settings-row-sub">Add Toolkit Pro to home screen</span>
                 </span>
               </span>
               <span class="settings-pill">Install</span>
             </button>
-
-            <a href="${base}assets/Toolkit-Pro-Guide.pdf" download="Toolkit-Pro-User-Guide.pdf" class="settings-row" id="settings-guide-link" role="menuitem">
-              <span class="settings-row-left">
-                <span class="settings-row-icon">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><polyline points="9 15 12 18 15 15"/></svg>
-                </span>
-                <span>
-                  <span class="settings-row-title" data-i18n="manual">User Manual (PDF)</span>
-                  <span class="settings-row-sub" data-i18n="manualSub">Guide for every tool</span>
-                </span>
-              </span>
-              <span class="settings-pill">PDF</span>
-            </a>
 
             <button type="button" class="settings-row" id="settings-motion-toggle" role="menuitem">
               <span class="settings-row-left">
@@ -251,7 +224,7 @@ function renderHeader(base, isTool) {
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
                 </span>
                 <span>
-                  <span class="settings-row-title" data-i18n="animations">Animations</span>
+                  <span class="settings-row-title">Animations</span>
                   <span class="settings-row-sub" id="settings-motion-label">Smooth motion on</span>
                 </span>
               </span>
@@ -264,8 +237,8 @@ function renderHeader(base, isTool) {
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
                 </span>
                 <span>
-                  <span class="settings-row-title" data-i18n="privacy">Privacy Policy</span>
-                  <span class="settings-row-sub" data-i18n="privacySub">Zero data collection</span>
+                  <span class="settings-row-title">Privacy Policy</span>
+                  <span class="settings-row-sub">Zero data collection</span>
                 </span>
               </span>
               <span class="settings-pill">Info</span>
@@ -277,8 +250,8 @@ function renderHeader(base, isTool) {
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
                 </span>
                 <span>
-                  <span class="settings-row-title" data-i18n="suggestion">Suggestion</span>
-                  <span class="settings-row-sub" data-i18n="suggestionSub">Send feedback via WhatsApp</span>
+                  <span class="settings-row-title">Suggestion</span>
+                  <span class="settings-row-sub">Send feedback via WhatsApp</span>
                 </span>
               </span>
               <span class="settings-pill">Send</span>
@@ -287,7 +260,7 @@ function renderHeader(base, isTool) {
             <div class="settings-divider"></div>
 
             <button type="button" class="dev-trigger-btn" id="open-developer-btn" role="menuitem">
-              <span data-i18n="developer">Developer</span>
+              <span>Developer</span>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="9 18 15 12 9 6"/></svg>
             </button>
           </div>
@@ -297,27 +270,151 @@ function renderHeader(base, isTool) {
   </header>`;
 }
 
-function renderFooter(base) {
+function renderFooter() {
   return `  <footer class="app-footer">
     <div class="container footer-inner">
       <div class="footer-brand">
         <strong>Toolkit Pro</strong>
         <span>·</span>
-        <span data-i18n="deviceTrust">Files stay on your device — 100% private</span>
+        <span>Files stay on your device — 100% private</span>
         <span class="footer-version">${APP_VERSION}</span>
+        <button type="button" class="footer-guide-btn" id="footer-guide-btn">User Guide &amp; FAQ</button>
       </div>
       <nav class="footer-links" aria-label="Footer">
-        <button type="button" class="footer-link" id="footer-privacy-btn" data-i18n="footerPrivacy">Privacy</button>
-        <a href="${base}assets/Toolkit-Pro-Guide.pdf" download="Toolkit-Pro-User-Guide.pdf" class="footer-link" data-i18n="footerManual">User Manual</a>
-        <button type="button" class="footer-link" id="footer-suggestion-btn" data-i18n="footerSuggestion">Suggestion</button>
-        <button type="button" class="footer-link" id="footer-developer-btn" data-i18n="footerDeveloper">Contact</button>
+        <button type="button" class="footer-link" id="footer-privacy-btn">Privacy</button>
+        <button type="button" class="footer-link" id="footer-suggestion-btn">Suggestion</button>
+        <button type="button" class="footer-link" id="footer-developer-btn">Contact</button>
       </nav>
     </div>
   </footer>`;
 }
 
-function renderSharedModals() {
-  return `  <div id="preview-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="preview-modal-title">
+function renderGuideModal(tool) {
+  if (!tool) {
+    return `  <!-- User Guide & FAQ Modal -->
+  <div id="guide-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="guide-modal-title">
+    <div class="modal-box guide-modal-box">
+      <header class="modal-header">
+        <h2 id="guide-modal-title" style="font-size:1.05rem;font-weight:800;">Toolkit Pro — User Guide &amp; FAQ</h2>
+        <button type="button" class="dev-close-btn" id="guide-modal-close" aria-label="Close">✕</button>
+      </header>
+      <div class="modal-body guide-modal-body">
+        <p class="guide-lead">Toolkit Pro gives you ${TOOLS.length} everyday PDF, image, document, Nepali, and finance tools that run 100% inside your browser—no uploads, no accounts, and no watermarks.</p>
+
+        <div class="guide-block">
+          <h3>Quick Start</h3>
+          <ol class="guide-steps">
+            <li><strong>Pick a tool or drop a file:</strong> Click any tool card, search with <code>Ctrl+K</code> or <code>/</code>, or drop a file into the top bar to pick the right tool.</li>
+            <li><strong>Adjust and preview live:</strong> Change settings and check the live preview directly on your screen.</li>
+            <li><strong>Save or keep going:</strong> Download your result, or send it straight into another tool without re-uploading.</li>
+            <li><strong>Start fresh anytime:</strong> Click <em>Start New</em> at the top right of any tool to clear loaded files from memory.</li>
+          </ol>
+        </div>
+
+        <div class="guide-block">
+          <h3>Frequently Asked Questions</h3>
+          <div class="tool-faq-list">
+            <details class="tool-faq-item" open>
+              <summary>Are my files uploaded to any server?</summary>
+              <p>No. Every tool runs locally in your browser memory. Your documents, photos, passwords, and numbers never leave your device.</p>
+            </details>
+            <details class="tool-faq-item">
+              <summary>Can I use Toolkit Pro without internet?</summary>
+              <p>Yes. Every tool you open is saved automatically for offline use. You can also open <strong>Settings → Offline Ready</strong> to save all tools at once.</p>
+            </details>
+            <details class="tool-faq-item">
+              <summary>Does it work on phones and tablets?</summary>
+              <p>Yes. Every tool is mobile-friendly, supports touch drag-and-drop, and can be installed to your home screen via your browser's Add to Home Screen option.</p>
+            </details>
+            <details class="tool-faq-item">
+              <summary>Is there a file size or usage limit?</summary>
+              <p>There are no artificial limits or daily caps. Speed and maximum file size depend only on your device's available memory.</p>
+            </details>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>`;
+  }
+
+  const info = MANUAL_TOOLS[tool.id] || {};
+  const isFileTool = Boolean(tool.accept);
+  const formatsText = (tool.formats || []).join(', ');
+  const steps = isFileTool
+    ? [
+        `<strong>Add your file${tool.multiple ? 's' : ''}:</strong> Drop or select your ${formatsText || 'supported'} file${tool.multiple ? 's' : ''} in the workspace above.`,
+        `<strong>Choose your options:</strong> Adjust the controls and check the live preview to make sure everything looks right.`,
+        `<strong>Run &amp; download:</strong> Click the action button to process locally, then save your result${tool.multiple ? ' (individually or as a ZIP)' : ''}.`,
+        `<strong>Chain or reset:</strong> Send the finished file directly into another tool, or click <em>Start New</em> to clear memory.`
+      ]
+    : [
+        `<strong>Enter your details:</strong> Type or paste your values directly into the ${escapeAttr(tool.title)} workspace above.`,
+        `<strong>Review instant results:</strong> Calculations and conversions update automatically as you type.`,
+        `<strong>Copy or export:</strong> Copy the result in one click or save a clean report when available.`,
+        `<strong>Reset anytime:</strong> Click <em>Start New</em> at the top right to clear all fields and start over.`
+      ];
+
+  const faqs = [
+    {
+      q: `Are my files or data uploaded when using ${tool.title}?`,
+      a: `No. ${tool.title} runs 100% locally inside your browser. Nothing is uploaded, stored on a server, or shared with anyone.`
+    },
+    {
+      q: isFileTool ? `Which file formats does ${tool.title} support?` : `Do I need an account or internet to use ${tool.title}?`,
+      a: isFileTool
+        ? `${tool.title} works with ${formatsText || 'standard'} files${tool.multiple ? ' and supports multiple files at once' : ''}. Your original files are never modified—a new copy is created when you download.`
+        : `No account is needed. Once you open ${tool.title} once, it is cached on your device so you can keep using it even without internet.`
+    },
+    {
+      q: `Does ${tool.title} work offline and on mobile?`,
+      a: `Yes. After visiting this page once, it works offline. You can also save every tool at once via Settings → Offline Ready, and use it comfortably on both phones and desktops.`
+    },
+    {
+      q: `How do I clear my work and start over?`,
+      a: `Click the Start New button in the top-right corner of the workspace. It immediately clears all loaded files and resets the tool.`
+    }
+  ];
+
+  return `  <!-- User Guide & FAQ Modal -->
+  <div id="guide-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="guide-modal-title">
+    <div class="modal-box guide-modal-box">
+      <header class="modal-header">
+        <h2 id="guide-modal-title" style="font-size:1.05rem;font-weight:800;">${escapeAttr(tool.title)} — User Guide &amp; FAQ</h2>
+        <button type="button" class="dev-close-btn" id="guide-modal-close" aria-label="Close">✕</button>
+      </header>
+      <div class="modal-body guide-modal-body">
+        ${info.working ? `<p class="guide-lead">${escapeAttr(info.working)}</p>` : `<p class="guide-lead">${escapeAttr(tool.desc)} — runs 100% privately inside your browser.</p>`}
+
+        <div class="guide-block">
+          <h3>Step-by-Step Guide</h3>
+          <ol class="guide-steps">
+            ${steps.map(s => `<li>${s}</li>`).join('\n            ')}
+          </ol>
+        </div>
+
+        ${info.uses ? `<div class="guide-block">
+          <h3>Best Used For</h3>
+          <p class="guide-uses">${escapeAttr(info.uses)}</p>
+        </div>` : ''}
+
+        <div class="guide-block">
+          <h3>Frequently Asked Questions</h3>
+          <div class="tool-faq-list">
+            ${faqs.map((f, i) => `<details class="tool-faq-item"${i === 0 ? ' open' : ''}>
+              <summary>${escapeAttr(f.q)}</summary>
+              <p>${escapeAttr(f.a)}</p>
+            </details>`).join('\n            ')}
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderSharedModals(tool = null) {
+  return `${renderGuideModal(tool)}
+
+  <div id="preview-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="preview-modal-title">
     <div class="modal-box">
       <header class="modal-header">
         <h2 id="preview-modal-title" style="font-size:1rem;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Preview</h2>
@@ -349,7 +446,7 @@ function renderSharedModals() {
 
         <div class="policy-section">
           <h3>Local Device Preferences</h3>
-          <p>Only lightweight interface preferences (such as Day/Night theme, language, animation preference, and calculator slider limits) and short-lived tool handoff files are stored locally in your browser (<code>localStorage</code> and <code>IndexedDB</code>). You can clear them anytime from your browser settings.</p>
+          <p>Only lightweight interface preferences (such as Day/Night theme, animation preference, and calculator slider limits) and short-lived tool handoff files are stored locally in your browser (<code>localStorage</code> and <code>IndexedDB</code>). You can clear them anytime from your browser settings.</p>
         </div>
 
         <div class="policy-section">
@@ -424,7 +521,7 @@ function renderSharedModals() {
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>`;
 }
 
-// Static pre-rendered directory cards for SEO crawlers without JS (Item 41)
+// Static pre-rendered directory cards for SEO crawlers without JS
 function renderStaticHomeDirectory() {
   return CATEGORIES.map(cat => {
     const catTools = TOOLS.filter(t => t.category === cat.id);
@@ -447,41 +544,6 @@ ${catTools.map(t => `            <a class="tool-card cat-${t.category}" href="${
           </div>
         </section>`;
   }).filter(Boolean).join('\n');
-}
-
-// Short 3-step guide + FAQs for tool pages (Item 29; intentionally omitted on date-converter to keep it untouched)
-function renderToolGuidance(tool) {
-  if (tool.id === 'date-converter') return '';
-  const isFileTool = Boolean(tool.accept);
-  const step1 = isFileTool
-    ? `Drop or choose your ${tool.formats.slice(0, 2).join(' / ')} file${tool.multiple ? 's' : ''} above.`
-    : `Enter your numbers or text directly in the ${tool.title} workspace above.`;
-  const step2 = `Adjust options and check the instant live preview right inside your browser.`;
-  const step3 = isFileTool
-    ? `Download your finished file or send it directly into another Toolkit Pro tool.`
-    : `Copy the calculated result or export a clean PDF summary in one click.`;
-
-  return `      <section class="tool-guide-section" aria-label="How to use ${escapeAttr(tool.title)}">
-        <div class="tool-guide-head">
-          <h2 class="tool-guide-title">How to use ${escapeAttr(tool.title)}</h2>
-          <span class="tool-trust-bar" style="margin-top:0;"><span class="tool-trust-dot" aria-hidden="true"></span><span data-i18n="deviceTrust">Files stay on your device — 100% private</span></span>
-        </div>
-        <div class="tool-steps-grid">
-          <div class="tool-step-card"><span class="tool-step-num">1</span><div class="tool-step-text">${escapeAttr(step1)}</div></div>
-          <div class="tool-step-card"><span class="tool-step-num">2</span><div class="tool-step-text">${escapeAttr(step2)}</div></div>
-          <div class="tool-step-card"><span class="tool-step-num">3</span><div class="tool-step-text">${escapeAttr(step3)}</div></div>
-        </div>
-        <div class="tool-faq-list">
-          <details class="tool-faq-item">
-            <summary>Are my files uploaded to a server?</summary>
-            <p>No. ${escapeAttr(tool.title)} runs 100% inside your browser using local memory. Your files and inputs never leave your device.</p>
-          </details>
-          <details class="tool-faq-item">
-            <summary>Does ${escapeAttr(tool.title)} work offline and on mobile?</summary>
-            <p>Yes. After opening this page once, it is cached locally on your device. You can also save every tool at once via Settings → Offline Ready.</p>
-          </details>
-        </div>
-      </section>`;
 }
 
 function buildHomeHtml() {
@@ -530,7 +592,7 @@ ${renderHeader('', false)}
     <div id="home-view" class="container view-animate">
       <section class="home-hero">
         <div class="hero-backdrop" aria-hidden="true"></div>
-        <h1 class="hero-title" data-i18n="heroTitle">PDF &amp; File Studio</h1>
+        <h1 class="hero-title">PDF &amp; File Studio</h1>
 
         <label class="quick-drop-bar" id="home-quick-drop" for="home-quick-input">
           <div class="quick-drop-left">
@@ -541,9 +603,9 @@ ${renderHeader('', false)}
                 <line x1="12" y1="3" x2="12" y2="15"/>
               </svg>
             </span>
-            <span class="quick-drop-title" data-i18n="quickDrop">Drop any file to open instantly</span>
+            <span class="quick-drop-title">Drop any file to open instantly</span>
           </div>
-          <span class="btn btn-secondary btn-sm" style="pointer-events:none;border-radius:999px;" data-i18n="browse">Browse</span>
+          <span class="btn btn-secondary btn-sm" style="pointer-events:none;border-radius:999px;">Browse</span>
           <input id="home-quick-input" type="file" class="sr-only" multiple>
         </label>
       </section>
@@ -555,9 +617,9 @@ ${renderStaticHomeDirectory()}
     </div>
   </main>
 
-${renderFooter('')}
+${renderFooter()}
 
-${renderSharedModals()}
+${renderSharedModals(null)}
 </body>
 </html>
 `;
@@ -613,7 +675,7 @@ ${renderHeader('../', true)}
     <div id="workspace-view" class="workspace-view container cat-${escapeAttr(tool.category)} view-animate">
       <div class="workspace-header">
         <div class="workspace-header-left">
-          <a href="../" class="back-btn" id="ws-back-btn">← <span data-i18n="allTools">All Tools</span></a>
+          <a href="../" class="back-btn" id="ws-back-btn">← All Tools</a>
           <span class="ws-tool-icon" id="ws-icon" aria-hidden="true"></span>
           <div style="min-width:0;">
             <h1 class="ws-title" id="ws-title">${escapeAttr(tool.title)}</h1>
@@ -624,18 +686,17 @@ ${renderHeader('../', true)}
           <span class="tool-badge" id="ws-cat-badge">${escapeAttr(cat.label)}</span>
           <button type="button" class="start-new-btn" id="ws-start-new" title="Erase uploaded files &amp; start fresh">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><polyline points="3 3 3 8 8 8"/></svg>
-            <span data-i18n="startNew">Start New</span>
+            <span>Start New</span>
           </button>
         </div>
       </div>
       <div id="ws-mount"></div>
-${renderToolGuidance(tool)}
     </div>
   </main>
 
-${renderFooter('../')}
+${renderFooter()}
 
-${renderSharedModals()}
+${renderSharedModals(tool)}
 </body>
 </html>
 `;

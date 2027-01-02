@@ -424,11 +424,13 @@ test('25, 26, 30, 34, 35, 41 & 42. Mobile 2-col grid, Popular row, Drop picker, 
   // 26. Popular section visible at top
   assert.ok(await page.locator('#popular-tools-section').isVisible());
 
-  // 34. Nepali language switch translates UI
-  await page.click('#lang-toggle-btn');
-  const heroNe = await page.locator('.hero-title').innerText();
-  assert.match(heroNe, /पीडीएफ/);
-  await page.click('#lang-toggle-btn'); // switch back to EN
+  // Language switch & master manual PDF removed; footer User Guide & FAQ modal works
+  assert.equal(await page.locator('#lang-toggle-btn').count(), 0);
+  assert.equal(await page.locator('#settings-guide-link').count(), 0);
+  await page.click('#footer-guide-btn');
+  await page.waitForSelector('#guide-modal:not(.hidden)');
+  assert.match(await page.locator('#guide-modal-title').innerText(), /User Guide & FAQ/);
+  await page.keyboard.press('Escape');
 
   // 30. Dropping a PDF on home opens Choose-a-Tool picker modal instead of navigating immediately
   await page.evaluate(() => {
